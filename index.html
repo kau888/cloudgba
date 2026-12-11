@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0e17" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>CloudGBA — GBA Emulator &amp; Drive Sync</title>
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <script>
+      (function () {
+        if (!('serviceWorker' in navigator)) return;
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './' })
+          .then(function (reg) {
+            if (window.crossOriginIsolated) {
+              sessionStorage.removeItem('cloudgba-coi-reloaded');
+              return;
+            }
+            var triggerReload = function () {
+              if (!window.crossOriginIsolated && !sessionStorage.getItem('cloudgba-coi-reloaded')) {
+                sessionStorage.setItem('cloudgba-coi-reloaded', '1');
+                window.location.reload();
+              }
+            };
+            if (reg.active && navigator.serviceWorker.controller) {
+              triggerReload();
+            } else {
+              navigator.serviceWorker.addEventListener('controllerchange', triggerReload, { once: true });
+              var worker = reg.installing || reg.waiting;
+              if (worker) {
+                worker.addEventListener('statechange', function () {
+                  if (worker.state === 'activated') triggerReload();
+                });
+              }
+            }
+          })
+          .catch(function (err) {
+            console.warn('Service worker registration failed:', err);
+          });
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,575 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Cpu,
+  FastForward,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RotateCcw,
+  Save,
+  Settings,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { InputManager } from '../core/inputManager';
+import { MgbaBridge } from '../core/mgbaBridge';
+import { computeSha256 } from '../core/romMetadata';
+import { localDb } from '../sync/localDb';
+import { serializeCheatsPayload } from '../sync/syncEngine';
+import type {
+  AppSettings,
+  CheatEntry,
+  GbaButton,
+  MemoryWatch,
+  RomRecord,
+  SaveStateRecord,
+  SyncBadgeState,
+} from '../types';
+import { CheatsPanel } from './Panels/CheatsPanel';
+import { MemoryEditorPanel } from './Panels/MemoryEditorPanel';
+import { SaveStatesPanel } from './Panels/SaveStatesPanel';
+import { SettingsPanel } from './Panels/SettingsPanel';
+import { TouchControls } from './TouchControls';
+
+type ActivePanel = 'states' | 'cheats' | 'memory' | 'settings' | null;
+
+interface EmulatorViewProps {
+  rom: RomRecord;
+  settings: AppSettings;
+  syncState: SyncBadgeState;
+  isGoogleSignedIn: boolean;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onPersistSave: (gameId: string, saveBytes: Uint8Array) => Promise<void>;
+  onPersistState: (record: SaveStateRecord) => Promise<void>;
+  onPersistCheats: (
+    gameId: string,
+    cheats: CheatEntry[],
+    watches: MemoryWatch[],
+  ) => Promise<void>;
+  onSyncNow: (gameId: string) => Promise<void>;
+  onExit: () => Promise<void>;
+}
+
+export const EmulatorView: React.FC<EmulatorViewProps> = ({
+  rom,
+  settings,
+  syncState,
+  isGoogleSignedIn,
+  onUpdateSettings,
+  onPersistSave,
+  onPersistState,
+  onPersistCheats,
+  onSyncNow,
+  onExit,
+}) => {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const bridgeRef = useRef<MgbaBridge | null>(null);
+  const inputRef = useRef<InputManager | null>(null);
+  const lastSavedShaRef = useRef<string>('');
+  const romRef = useRef(rom);
+  romRef.current = rom;
+
+  const [booting, setBooting] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [ffToggle, setFfToggle] = useState(false);
+  const [ffHeld, setFfHeld] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [panel, setPanel] = useState<ActivePanel>(null);
+  const [states, setStates] = useState<SaveStateRecord[]>([]);
+  const [cheats, setCheats] = useState<CheatEntry[]>([]);
+  const [watches, setWatches] = useState<MemoryWatch[]>([]);
+  const [hasCustomBios, setHasCustomBios] = useState(false);
+  const [connectedGamepads, setConnectedGamepads] = useState<string[]>([]);
+  const [integerSize, setIntegerSize] = useState<{ w: number; h: number } | null>(null);
+
+  const isTouchDevice =
+    typeof navigator !== 'undefined' &&
+    (navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)').matches);
+
+  const showTouchControls =
+    settings.touchVisibility === 'always' ||
+    (settings.touchVisibility === 'auto' && isTouchDevice);
+
+  const flushSaveToLocal = useCallback(async () => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !bridge.isRunning) return;
+    const saveBytes = bridge.extractSave();
+    if (!saveBytes || saveBytes.length === 0) return;
+    const sha = await computeSha256(saveBytes);
+    if (sha === lastSavedShaRef.current) return;
+    lastSavedShaRef.current = sha;
+    await onPersistSave(romRef.current.gameId, saveBytes);
+  }, [onPersistSave]);
+
+  // Keep fast-forward synced with toggle + Spacebar hold + multiplier setting
+  useEffect(() => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !bridge.isInitialized) return;
+    const active = ffToggle || ffHeld;
+    bridge.setFastForward(active ? settings.fastForwardMultiplier : 1);
+  }, [ffToggle, ffHeld, settings.fastForwardMultiplier]);
+
+  // Keep volume synced
+  useEffect(() => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !bridge.isInitialized) return;
+    bridge.setVolume(muted ? 0 : settings.volume);
+  }, [muted, settings.volume]);
+
+  // Keep key bindings synced
+  useEffect(() => {
+    inputRef.current?.setBindings(settings.keyBindings);
+  }, [settings.keyBindings]);
+
+  // Integer pixel-perfect sizing calculation
+  useEffect(() => {
+    const computeSize = () => {
+      const stage = stageRef.current;
+      if (!stage || settings.aspectMode !== 'integer') {
+        setIntegerSize(null);
+        return;
+      }
+      const rect = stage.getBoundingClientRect();
+      const mult = Math.max(1, Math.floor(Math.min(rect.width / 240, rect.height / 160)));
+      setIntegerSize({ w: 240 * mult, h: 160 * mult });
+    };
+    computeSize();
+    window.addEventListener('resize', computeSize);
+    return () => window.removeEventListener('resize', computeSize);
+  }, [settings.aspectMode, showTouchControls, panel]);
+
+  // Track fullscreen changes
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  // Boot mGBA + load ROM, save, cheats, BIOS, and start input polling
+  useEffect(() => {
+    let cancelled = false;
+    const bridge = new MgbaBridge();
+    bridgeRef.current = bridge;
+
+    const input = new InputManager(settings.keyBindings, {
+      onButtonChange: (btn, pressed) => bridge.setButton(btn, pressed),
+      onFastForwardHold: (active) => setFfHeld(active),
+      onGamepadChange: (names) => setConnectedGamepads(names),
+    });
+    inputRef.current = input;
+
+    const boot = async () => {
+      setBooting(true);
+      setBootError(null);
+      try {
+        const canvas = canvasRef.current;
+        if (!canvas) throw new Error('Emulator canvas missing');
+
+        const [saveRec, stateList, cheatsRec, biosBytes] = await Promise.all([
+          localDb.getSave(rom.gameId),
+          localDb.listSaveStates(rom.gameId),
+          localDb.getCheats(rom.gameId),
+          localDb.getCustomBios(),
+        ]);
+
+        if (cancelled) return;
+        setStates(stateList);
+        setCheats(cheatsRec?.cheats ?? []);
+        setWatches(cheatsRec?.watches ?? []);
+        setHasCustomBios(Boolean(biosBytes));
+        lastSavedShaRef.current = saveRec?.sha256 ?? '';
+
+        await bridge.init(canvas);
+        if (cancelled) {
+          bridge.quitGame();
+          return;
+        }
+
+        await bridge.loadRom({
+          fileName: rom.fileName,
+          romBytes: rom.romBytes,
+          saveBytes: saveRec?.data ?? null,
+          biosBytes,
+          cheats: cheatsRec?.cheats ?? [],
+          watches: cheatsRec?.watches ?? [],
+          onSaveUpdated: () => {
+            void flushSaveToLocal();
+          },
+        });
+
+        if (cancelled) {
+          bridge.quitGame();
+          return;
+        }
+
+        bridge.setVolume(muted ? 0 : settings.volume);
+        input.start();
+        setBooting(false);
+      } catch (err) {
+        if (!cancelled) {
+          setBootError(err instanceof Error ? err.message : 'Failed to initialize GBA core');
+          setBooting(false);
+        }
+      }
+    };
+
+    void boot();
+
+    const savePollId = window.setInterval(() => {
+      void flushSaveToLocal();
+    }, 2500);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        input.clearAll();
+        void flushSaveToLocal().then(() => onSyncNow(rom.gameId));
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(savePollId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      input.stop();
+      if (bridge.isRunning) {
+        const finalSave = bridge.extractSave();
+        if (finalSave && finalSave.length > 0) {
+          void computeSha256(finalSave).then((sha) => {
+            if (sha !== lastSavedShaRef.current) {
+              lastSavedShaRef.current = sha;
+              return onPersistSave(rom.gameId, finalSave);
+            }
+            return undefined;
+          });
+        }
+        bridge.quitGame();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rom.gameId]);
+
+  const handleExit = async () => {
+    await flushSaveToLocal();
+    if (bridgeRef.current?.isRunning) {
+      bridgeRef.current.quitGame();
+    }
+    await onExit();
+  };
+
+  const handleTogglePause = () => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !bridge.isRunning) return;
+    if (paused) {
+      bridge.resume();
+      setPaused(false);
+    } else {
+      bridge.pause();
+      setPaused(true);
+    }
+  };
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fullscreen may be blocked on some mobile browsers
+    }
+  };
+
+  const handleSaveSlot = async (slot: number) => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !bridge.isRunning) return;
+    const data = bridge.saveStateToSlot(slot, false);
+    if (!data) return;
+    const sha256 = await computeSha256(data);
+    const thumbnail = bridge.captureScreenshotDataUrl();
+    const record: SaveStateRecord = {
+      id: `${rom.gameId}:slot${slot}`,
+      gameId: rom.gameId,
+      slot,
+      data,
+      thumbnail,
+      sha256,
+      updatedAt: Date.now(),
+    };
+    await onPersistState(record);
+    setStates((prev) => {
+      const filtered = prev.filter((s) => s.slot !== slot);
+      return [...filtered, record].sort((a, b) => a.slot - b.slot);
+    });
+  };
+
+  const handleLoadSlot = (slot: number) => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !bridge.isRunning) return;
+    const rec = states.find((s) => s.slot === slot);
+    if (!rec) return;
+    bridge.loadStateFromSlot(slot, rec.data, false);
+    if (paused) {
+      bridge.resume();
+      setPaused(false);
+    }
+  };
+
+  const handleDeleteSlot = async (slot: number) => {
+    await localDb.deleteSaveState(rom.gameId, slot);
+    setStates((prev) => prev.filter((s) => s.slot !== slot));
+  };
+
+  const handleExportSlot = (state: SaveStateRecord) => {
+    const copy = new Uint8Array(state.data.byteLength);
+    copy.set(state.data);
+    const blob = new Blob([copy], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${rom.title.replace(/[^\w-]+/g, '_')}.ss${state.slot}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const applyAndSaveCheats = async (
+    nextCheats: CheatEntry[],
+    nextWatches: MemoryWatch[],
+  ) => {
+    setCheats(nextCheats);
+    setWatches(nextWatches);
+    bridgeRef.current?.applyCheats(nextCheats, nextWatches);
+    await onPersistCheats(rom.gameId, nextCheats, nextWatches);
+    // Re-sync payload hash silently
+    const bytes = serializeCheatsPayload({ cheats: nextCheats, watches: nextWatches });
+    await computeSha256(bytes);
+  };
+
+  const handleUploadBios = async (file: File) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await localDb.setCustomBios(bytes);
+    setHasCustomBios(true);
+  };
+
+  const handleClearBios = async () => {
+    await localDb.setCustomBios(null);
+    setHasCustomBios(false);
+  };
+
+  const canvasClass = [
+    'gba-canvas',
+    settings.aspectMode === 'fill' ? 'canvas-fill' : 'canvas-fit',
+  ].join(' ');
+
+  return (
+    <div className="emu-shell">
+      <header className="emu-toolbar">
+        <div className="row-gap">
+          <button className="btn btn-secondary btn-sm" onClick={() => void handleExit()}>
+            <ArrowLeft size={16} />
+            <span className="hide-sm">Library</span>
+          </button>
+          <div className="emu-title-group">
+            <strong>{rom.title}</strong>
+            {isGoogleSignedIn && (
+              <span className="emu-sync-label">
+                {syncState === 'syncing'
+                  ? 'Syncing...'
+                  : syncState === 'synced'
+                    ? 'Drive Synced'
+                    : syncState === 'conflict'
+                      ? 'Conflict'
+                      : 'Local'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="emu-controls">
+          <button
+            className={`btn btn-icon btn-sm ${ffToggle || ffHeld ? 'btn-accent-active' : ''}`}
+            title={`Fast-Forward (${settings.fastForwardMultiplier}x)`}
+            onClick={() => setFfToggle((v) => !v)}
+          >
+            <FastForward size={16} />
+          </button>
+
+          <button
+            className="btn btn-icon btn-sm"
+            title={paused ? 'Resume' : 'Pause'}
+            onClick={handleTogglePause}
+          >
+            {paused ? <Play size={16} /> : <Pause size={16} />}
+          </button>
+
+          <button
+            className="btn btn-icon btn-sm"
+            title="Reset Game"
+            onClick={() => bridgeRef.current?.quickReload()}
+          >
+            <RotateCcw size={16} />
+          </button>
+
+          <button
+            className="btn btn-icon btn-sm"
+            title={muted ? 'Unmute' : 'Mute'}
+            onClick={() => setMuted((v) => !v)}
+          >
+            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+
+          <button
+            className={`btn btn-secondary btn-sm ${panel === 'states' ? 'btn-accent-active' : ''}`}
+            onClick={() => setPanel((p) => (p === 'states' ? null : 'states'))}
+          >
+            <Save size={15} />
+            <span className="hide-md">States</span>
+          </button>
+
+          <button
+            className={`btn btn-secondary btn-sm ${panel === 'cheats' ? 'btn-accent-active' : ''}`}
+            onClick={() => setPanel((p) => (p === 'cheats' ? null : 'cheats'))}
+          >
+            <Sparkles size={15} />
+            <span className="hide-md">Cheats</span>
+          </button>
+
+          <button
+            className={`btn btn-secondary btn-sm ${panel === 'memory' ? 'btn-accent-active' : ''}`}
+            onClick={() => setPanel((p) => (p === 'memory' ? null : 'memory'))}
+          >
+            <Cpu size={15} />
+            <span className="hide-md">Memory</span>
+          </button>
+
+          <button
+            className={`btn btn-icon btn-sm ${panel === 'settings' ? 'btn-accent-active' : ''}`}
+            title="Settings"
+            onClick={() => setPanel((p) => (p === 'settings' ? null : 'settings'))}
+          >
+            <Settings size={16} />
+          </button>
+
+          <button
+            className="btn btn-icon btn-sm hide-sm"
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            onClick={() => void handleToggleFullscreen()}
+          >
+            {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+          </button>
+        </div>
+      </header>
+
+      <div className="emu-workspace">
+        <div ref={stageRef} className="emu-stage">
+          <div
+            className={`canvas-frame ${settings.lcdFilter ? 'lcd-filter' : ''}`}
+            style={
+              integerSize
+                ? { width: `${integerSize.w}px`, height: `${integerSize.h}px` }
+                : undefined
+            }
+          >
+            <canvas ref={canvasRef} width={240} height={160} className={canvasClass} />
+          </div>
+
+          {booting && (
+            <div className="stage-overlay">
+              <div className="spinner" />
+              <p>Starting mGBA core...</p>
+            </div>
+          )}
+
+          {bootError && (
+            <div className="stage-overlay">
+              <div className="banner banner-danger">
+                <strong>Unable to start game:</strong> {bootError}
+              </div>
+              <button className="btn btn-primary" onClick={() => void handleExit()}>
+                Back to Library
+              </button>
+            </div>
+          )}
+        </div>
+
+        {panel && (
+          <aside className="side-drawer">
+            <div className="drawer-header">
+              <h2>
+                {panel === 'states' && 'Save States'}
+                {panel === 'cheats' && 'Cheat Codes'}
+                {panel === 'memory' && 'Memory Search & Value Editor'}
+                {panel === 'settings' && 'Emulator Settings'}
+              </h2>
+              <button className="btn btn-icon btn-sm" onClick={() => setPanel(null)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="drawer-body">
+              {panel === 'states' && (
+                <SaveStatesPanel
+                  states={states}
+                  onSaveSlot={(slot) => void handleSaveSlot(slot)}
+                  onLoadSlot={handleLoadSlot}
+                  onDeleteSlot={(slot) => void handleDeleteSlot(slot)}
+                  onExportSlot={handleExportSlot}
+                />
+              )}
+
+              {panel === 'cheats' && (
+                <CheatsPanel
+                  gameTitle={rom.title}
+                  cheats={cheats}
+                  onChange={(nextCheats) => void applyAndSaveCheats(nextCheats, watches)}
+                />
+              )}
+
+              {panel === 'memory' && (
+                <MemoryEditorPanel
+                  watches={watches}
+                  onCaptureState={() => bridgeRef.current?.saveStateToSlot(9, true) ?? null}
+                  onRestoreState={(bytes) =>
+                    bridgeRef.current?.loadStateFromSlot(9, bytes, true) ?? false
+                  }
+                  onUpdateWatches={(nextWatches) => void applyAndSaveCheats(cheats, nextWatches)}
+                />
+              )}
+
+              {panel === 'settings' && (
+                <SettingsPanel
+                  settings={settings}
+                  connectedGamepads={connectedGamepads}
+                  hasCustomBios={hasCustomBios}
+                  onUpdateSettings={onUpdateSettings}
+                  onUploadBios={(file) => void handleUploadBios(file)}
+                  onClearBios={() => void handleClearBios()}
+                />
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+
+      <TouchControls
+        visible={showTouchControls && !bootError}
+        opacity={settings.touchOpacity}
+        scale={settings.touchScale}
+        fastForwardActive={ffToggle}
+        onButtonChange={(btn: GbaButton, pressed: boolean) =>
+          inputRef.current?.setTouchButton(btn, pressed)
+        }
+        onDpadChange={(dirs: GbaButton[]) => inputRef.current?.setTouchDpad(dirs)}
+        onToggleFastForward={() => setFfToggle((v) => !v)}
+      />
+    </div>
+  );
+};
