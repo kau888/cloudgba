@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Battery, BatteryCharging, BatteryLow, Clock } from 'lucide-react';
+import { Battery, BatteryLow, Clock } from 'lucide-react';
 
 interface BatteryManagerLike extends EventTarget {
   level: number;
@@ -73,7 +73,8 @@ export const StatusHud: React.FC<StatusHudProps> = ({ visible, toolbarHidden }) 
 
   if (!visible) return null;
 
-  const isLow = battery !== null && !battery.charging && battery.percent <= 20;
+  const showBattery = battery !== null && !battery.charging;
+  const isLow = showBattery && battery.percent <= 20;
 
   return (
     <div
@@ -85,23 +86,9 @@ export const StatusHud: React.FC<StatusHudProps> = ({ visible, toolbarHidden }) 
         <span>{timeText}</span>
       </span>
 
-      {battery !== null && (
-        <span
-          className={`status-hud-item ${
-            battery.charging
-              ? 'status-hud-charging'
-              : isLow
-                ? 'status-hud-low'
-                : ''
-          }`}
-        >
-          {battery.charging ? (
-            <BatteryCharging size={14} />
-          ) : isLow ? (
-            <BatteryLow size={14} />
-          ) : (
-            <Battery size={14} />
-          )}
+      {showBattery && (
+        <span className={`status-hud-item ${isLow ? 'status-hud-low' : ''}`}>
+          {isLow ? <BatteryLow size={14} /> : <Battery size={14} />}
           <span>{battery.percent}%</span>
         </span>
       )}
