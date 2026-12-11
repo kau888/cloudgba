@@ -495,12 +495,16 @@ code {
 
 .emu-stage-portrait-touch {
   align-items: flex-start;
-  padding-left: 0;
-  padding-right: 0;
+  padding: 0;
+}
+
+.emu-stage-portrait-touch.emu-stage-expanded {
+  padding-top: max(8px, env(safe-area-inset-top));
 }
 
 .canvas-frame {
   position: relative;
+  flex-shrink: 0;
   max-width: 100%;
   max-height: 100%;
   overflow: hidden;
@@ -1292,6 +1296,36 @@ code {
 .state-row-auto {
   border-color: rgba(99, 102, 241, 0.55);
   background: rgba(99, 102, 241, 0.12);
+}
+
+@media (max-width: 900px) {
+  .emu-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .emu-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .emu-controls {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .emu-title-group strong {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.86rem;
+  }
+  .emu-stage {
+    padding: 0;
+  }
+  .gba-canvas {
+    border-radius: 0;
+  }
 }
 
 @media (max-width: 720px) {

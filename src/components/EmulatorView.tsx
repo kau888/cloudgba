@@ -187,7 +187,14 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       const availH = Math.max(1, rect.height - padY);
 
       setIsPortraitTouch(showTouchControls && availH > availW * 1.05);
-      setFrameSize(computeStageFrameSize(availW, availH, settings.aspectMode));
+      setFrameSize(
+        computeStageFrameSize(
+          availW,
+          availH,
+          settings.aspectMode,
+          window.devicePixelRatio || 1,
+        ),
+      );
 
       const canvas = canvasRef.current;
       if (canvas) {
@@ -199,6 +206,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     const rafId = window.requestAnimationFrame(computeSize);
     const t1 = window.setTimeout(computeSize, 150);
     const t2 = window.setTimeout(computeSize, 400);
+    const t3 = window.setTimeout(computeSize, 1000);
     window.addEventListener('resize', computeSize);
     window.addEventListener('orientationchange', computeSize);
     window.visualViewport?.addEventListener('resize', computeSize);
@@ -213,6 +221,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      window.clearTimeout(t3);
       window.removeEventListener('resize', computeSize);
       window.removeEventListener('orientationchange', computeSize);
       window.visualViewport?.removeEventListener('resize', computeSize);

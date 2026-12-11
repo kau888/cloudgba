@@ -35,7 +35,16 @@ describe('canvasLayout', () => {
     // Fill mode -> uses entire available area
     expect(computeStageFrameSize(840, 380, 'fill')).toEqual({ w: 840, h: 380 });
 
-    // Integer mode -> largest 240x160 multiple that fits
-    expect(computeStageFrameSize(840, 380, 'integer')).toEqual({ w: 480, h: 320 });
+    // Integer mode at 1x DPR -> largest 240x160 multiple that fits
+    expect(computeStageFrameSize(840, 380, 'integer', 1)).toEqual({ w: 480, h: 320 });
+
+    // Integer mode on high-DPI Android portrait (390px wide @ 2.625 DPR -> 1023px physical -> 4x = 960px -> 365x243 CSS px)
+    const droidPortraitInt = computeStageFrameSize(390, 720, 'integer', 2.625);
+    expect(droidPortraitInt.w).toBeGreaterThan(350);
+    expect(droidPortraitInt.h).toBeGreaterThan(230);
+
+    // Integer mode on high-DPI Android landscape with menu bar visible (840x320 @ 3.0 DPR -> 960px tall -> 6x = 1440x960 -> 480x320 CSS px)
+    const droidLandscapeInt = computeStageFrameSize(840, 320, 'integer', 3);
+    expect(droidLandscapeInt).toEqual({ w: 480, h: 320 });
   });
 });

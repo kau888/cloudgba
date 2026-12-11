@@ -40,6 +40,7 @@ export function computeStageFrameSize(
   availW: number,
   availH: number,
   aspectMode: AspectMode,
+  devicePixelRatio = 1,
 ): { w: number; h: number } {
   const safeW = Math.max(1, availW);
   const safeH = Math.max(1, availH);
@@ -52,13 +53,23 @@ export function computeStageFrameSize(
   }
 
   if (aspectMode === 'integer') {
-    const mult = Math.max(
+    const dpr =
+      Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+    const physMult = Math.max(
       1,
-      Math.floor(Math.min(safeW / GBA_NATIVE_WIDTH, safeH / GBA_NATIVE_HEIGHT)),
+      Math.floor(
+        Math.min((safeW * dpr) / GBA_NATIVE_WIDTH, (safeH * dpr) / GBA_NATIVE_HEIGHT),
+      ),
     );
     return {
-      w: GBA_NATIVE_WIDTH * mult,
-      h: GBA_NATIVE_HEIGHT * mult,
+      w: Math.min(
+        Math.floor(safeW),
+        Math.max(1, Math.floor((GBA_NATIVE_WIDTH * physMult) / dpr)),
+      ),
+      h: Math.min(
+        Math.floor(safeH),
+        Math.max(1, Math.floor((GBA_NATIVE_HEIGHT * physMult) / dpr)),
+      ),
     };
   }
 
