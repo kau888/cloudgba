@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Battery, BatteryLow, Clock } from 'lucide-react';
+import { Battery, BatteryCharging, BatteryLow, Clock } from 'lucide-react';
 
 interface BatteryManagerLike extends EventTarget {
   level: number;
   charging: boolean;
+  chargingTime?: number;
+  dischargingTime?: number;
 }
 
 interface NavigatorWithBattery extends Navigator {
@@ -23,7 +25,11 @@ function formatClock(): string {
 
 export const StatusHud: React.FC<StatusHudProps> = ({ visible }) => {
   const [timeText, setTimeText] = useState<string>(() => formatClock());
-  const [battery, setBattery] = useState<{ percent: number; charging: boolean } | null>(null);
+  const [battery, setBattery] = useState<{
+    percent: number;
+    charging: boolean;
+    hasRealBattery: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -44,9 +50,24 @@ export const StatusHud: React.FC<StatusHudProps> = ({ visible }) => {
 
     const syncBattery = () => {
       if (!manager || disposed) return;
+      const isMobileOrTablet = /Android|iPhone|iPad|Mobile|Tablet/i.test(
+        navigator.userAgent,
+      );
+      const hasRealBattery =
+        !manager.charging ||
+        manager.level < 1 ||
+        (typeof manager.dischargingTime === 'number' &&
+          Number.isFinite(manager.dischargingTime) &&
+          manager.dischargingTime > 0) ||
+        (typeof manager.chargingTime === 'number' &&
+          Number.isFinite(manager.chargingTime) &&
+          manager.chargingTime > 0) ||
+        isMobileOrTablet;
+
       setBattery({
         percent: Math.round(manager.level * 100),
         charging: manager.charging,
+        hasRealBattery,
       });
     };
 
@@ -72,8 +93,8 @@ export const StatusHud: React.FC<StatusHudProps> = ({ visible }) => {
 
   if (!visible) return null;
 
-  const showBattery = battery !== null && !battery.charging;
-  const isLow = showBattery && battery.percent <= 20;
+  const showBattery = battery !== null && battery.hasRealBattery;
+  const isLow = showBattery && !battery.charging && battery.percent <= 20;
 
   return (
     <div
@@ -86,8 +107,22 @@ export const StatusHud: React.FC<StatusHudProps> = ({ visible }) => {
       </span>
 
       {showBattery && (
-        <span className={`status-hud-item ${isLow ? 'status-hud-low' : ''}`}>
-          {isLow ? <BatteryLow size={14} /> : <Battery size={14} />}
+        <span
+          className={`status-hud-item ${
+            battery.charging
+              ? 'status-hud-charging'
+              : isLow
+                ? 'status-hud-low'
+                : ''
+          }`}
+        >
+          {battery.charging ? (
+            <BatteryCharging size={14} />
+          ) : isLow ? (
+            <BatteryLow size={14} />
+          ) : (
+            <Battery size={14} />
+          )}
           <span>{battery.percent}%</span>
         </span>
       )}

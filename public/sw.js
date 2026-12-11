@@ -5,7 +5,7 @@
  * 3) Bypasses Google OAuth & Google Drive API requests cleanly.
  */
 
-const CACHE_NAME = 'cloudgba-cache-v16';
+const CACHE_NAME = 'cloudgba-cache-v17';
 
 const GOOGLE_BYPASS_HOSTS = new Set([
   'accounts.google.com',
@@ -96,7 +96,7 @@ self.addEventListener('fetch', (event) => {
 
       if (isDocumentRequest) {
         try {
-          const networkResponse = await fetch(request);
+          const networkResponse = await fetch(request, { cache: 'no-cache' });
           if (networkResponse && networkResponse.ok) {
             cache.put(request, networkResponse.clone());
             return withIsolationHeaders(networkResponse);
