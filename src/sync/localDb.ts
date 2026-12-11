@@ -19,6 +19,7 @@ export function getDefaultSettings(): AppSettings {
     showTouchFastForward: true,
     touchOpacity: 0.72,
     touchScale: 1,
+    touchBottomOffset: 0,
     deviceName: defaultDevice,
     librarySort: 'lastSaved',
     keyBindings: { ...DEFAULT_KEY_BINDINGS },

@@ -61,6 +61,7 @@ export interface AppSettings {
   showTouchFastForward: boolean;
   touchOpacity: number;
   touchScale: number;
+  touchBottomOffset: number;
   deviceName: string;
   librarySort: LibrarySortOption;
   keyBindings: KeyBindings;

@@ -150,6 +150,21 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     await flushSaveToLocal();
   }, [flushSaveToLocal, onPersistState]);
 
+  const pauseGameWithAutoSave = useCallback(
+    async (notify: boolean) => {
+      const bridge = bridgeRef.current;
+      if (!bridge || !bridge.isRunning || pausedRef.current) return;
+      pausedRef.current = true;
+      setPaused(true);
+      await capturePauseSnapshot();
+      bridge.pause();
+      if (notify) {
+        onNotify?.('Paused — game & snapshot auto-saved');
+      }
+    },
+    [capturePauseSnapshot, onNotify],
+  );
+
   // Keep fast-forward synced with toggle + Spacebar hold + multiplier setting
   useEffect(() => {
     const bridge = bridgeRef.current;
@@ -332,16 +347,24 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         input.clearAll();
-        const prep = pausedRef.current ? flushSaveToLocal() : capturePauseSnapshot();
+        const prep = pausedRef.current
+          ? flushSaveToLocal()
+          : pauseGameWithAutoSave(false);
         void prep.then(() => onSyncNow(rom.gameId));
       }
     };
+    const onBlur = () => {
+      input.clearAll();
+      void pauseGameWithAutoSave(false);
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
 
     return () => {
       cancelled = true;
       window.clearInterval(savePollId);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
       input.stop();
       if (bridge.isRunning) {
         const finalSave = bridge.extractSave();
@@ -380,11 +403,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       pausedRef.current = false;
       setPaused(false);
     } else {
-      await capturePauseSnapshot();
-      bridge.pause();
-      pausedRef.current = true;
-      setPaused(true);
-      onNotify?.('Paused — game & snapshot auto-saved');
+      await pauseGameWithAutoSave(true);
     }
   };
 
@@ -647,6 +666,19 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
 
           <StatusHud visible={settings.showStatusHud} toolbarHidden={toolbarHidden} />
 
+          {paused && !panel && !booting && !bootError && (
+            <div className="paused-overlay">
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => void handleTogglePause()}
+              >
+                <Play size={18} />
+                Resume Game
+              </button>
+            </div>
+          )}
+
           {booting && (
             <div className="stage-overlay">
               <div className="spinner" />
@@ -729,6 +761,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
         visible={showTouchControls && !bootError}
         opacity={settings.touchOpacity}
         scale={settings.touchScale}
+        bottomOffset={settings.touchBottomOffset}
         showFastForward={settings.showTouchFastForward}
         fastForwardActive={ffToggle}
         onButtonChange={(btn: GbaButton, pressed: boolean) =>

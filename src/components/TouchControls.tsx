@@ -5,6 +5,7 @@ interface TouchControlsProps {
   visible: boolean;
   opacity: number;
   scale: number;
+  bottomOffset: number;
   showFastForward: boolean;
   fastForwardActive: boolean;
   onButtonChange: (button: GbaButton, pressed: boolean) => void;
@@ -24,6 +25,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   visible,
   opacity,
   scale,
+  bottomOffset,
   showFastForward,
   fastForwardActive,
   onButtonChange,
@@ -89,6 +91,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     <div
       className="touch-overlay"
       style={{
+        bottom: `${bottomOffset}px`,
         opacity,
         transform: `scale(${scale})`,
         transformOrigin: 'bottom center',

@@ -566,6 +566,16 @@ code {
   z-index: 15;
 }
 
+.paused-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 8, 15, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 24;
+}
+
 .spinner {
   width: 34px;
   height: 34px;

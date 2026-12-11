@@ -157,6 +157,54 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             onChange={(e) => onUpdateSettings({ touchScale: Number(e.target.value) })}
           />
         </div>
+
+        <div className="setting-row">
+          <span>Button Position (+{settings.touchBottomOffset}px)</span>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              disabled={settings.touchBottomOffset <= 0}
+              onClick={() =>
+                onUpdateSettings({
+                  touchBottomOffset: Math.max(0, settings.touchBottomOffset - 16),
+                })
+              }
+            >
+              Down
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              disabled={settings.touchBottomOffset >= 260}
+              onClick={() =>
+                onUpdateSettings({
+                  touchBottomOffset: Math.min(260, settings.touchBottomOffset + 16),
+                })
+              }
+            >
+              Up
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              disabled={settings.touchBottomOffset === 0}
+              onClick={() => onUpdateSettings({ touchBottomOffset: 0 })}
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={260}
+          step={4}
+          value={settings.touchBottomOffset}
+          onChange={(e) =>
+            onUpdateSettings({ touchBottomOffset: Number(e.target.value) })
+          }
+        />
       </div>
 
       <div className="setting-group">
