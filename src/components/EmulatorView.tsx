@@ -220,7 +220,12 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     const onFs = () => {
       const fs = Boolean(document.fullscreenElement);
       setIsFullscreen(fs);
-      if (!fs) setToolbarHidden(false);
+      if (fs) {
+        setPanel(null);
+        setToolbarHidden(true);
+      } else {
+        setToolbarHidden(false);
+      }
     };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
@@ -366,6 +371,8 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     try {
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
+        setPanel(null);
+        setToolbarHidden(true);
       } else {
         await document.exitFullscreen();
       }

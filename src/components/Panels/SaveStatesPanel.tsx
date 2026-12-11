@@ -1,5 +1,5 @@
-import React from 'react';
-import { Download, Play, Save, Trash2, Upload } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, Download, Play, Save, Trash2, Upload, X } from 'lucide-react';
 import { resolveStateThumbnail } from '../../core/stateThumbnail';
 import type { SaveStateRecord } from '../../types';
 
@@ -20,9 +20,20 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
   onDeleteSlot,
   onExportSlot,
 }) => {
+  const [confirmSlot, setConfirmSlot] = useState<number | null>(null);
   const bySlot = new Map(states.map((s) => [s.slot, s]));
   const autoSlot = bySlot.get(0);
   const autoThumb = autoSlot ? resolveStateThumbnail(autoSlot) : undefined;
+  const confirmExisting = confirmSlot !== null ? bySlot.get(confirmSlot) : undefined;
+  const confirmThumb = confirmExisting ? resolveStateThumbnail(confirmExisting) : undefined;
+
+  const handleRequestSave = (slot: number) => {
+    if (bySlot.has(slot)) {
+      setConfirmSlot(slot);
+      return;
+    }
+    onSaveSlot(slot);
+  };
 
   return (
     <div className="panel-section">
@@ -92,7 +103,7 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
               <div className="row-gap">
                 <button
                   className="btn btn-primary btn-sm"
-                  onClick={() => onSaveSlot(slot)}
+                  onClick={() => handleRequestSave(slot)}
                   title="Save current state to this slot"
                 >
                   <Save size={14} />
@@ -130,6 +141,70 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
           );
         })}
       </div>
+
+      {confirmSlot !== null && confirmExisting && (
+        <div className="modal-backdrop" onClick={() => setConfirmSlot(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title warn-title">
+                <AlertTriangle size={18} />
+                <h2>Overwrite Slot {confirmSlot}?</h2>
+              </div>
+              <button className="btn btn-icon" onClick={() => setConfirmSlot(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <p>
+                <strong>Slot {confirmSlot}</strong> already has a saved state. Overwriting it will
+                replace the existing save.
+              </p>
+
+              <div className="state-row">
+                <div className="state-thumb">
+                  {confirmThumb ? (
+                    <img src={confirmThumb} alt={`Slot ${confirmSlot}`} />
+                  ) : (
+                    <span>#{confirmSlot}</span>
+                  )}
+                </div>
+                <div className="state-info">
+                  <strong>Existing Slot {confirmSlot}</strong>
+                  <span className="muted-text">
+                    {new Date(confirmExisting.updatedAt).toLocaleString()} •{' '}
+                    {(confirmExisting.data.length / 1024).toFixed(0)} KB
+                  </span>
+                </div>
+              </div>
+
+              <div className="row-between">
+                <span />
+                <div className="row-gap">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setConfirmSlot(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const target = confirmSlot;
+                      setConfirmSlot(null);
+                      onSaveSlot(target);
+                    }}
+                  >
+                    Overwrite Save
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
