@@ -70,6 +70,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           />
         </label>
 
+        <label className="setting-row">
+          <span>Show Clock &amp; Battery HUD</span>
+          <input
+            type="checkbox"
+            checked={settings.showStatusHud}
+            onChange={(e) => onUpdateSettings({ showStatusHud: e.target.checked })}
+          />
+        </label>
+
         <div className="setting-row">
           <span>Fast-Forward Speed ({settings.fastForwardMultiplier}x)</span>
           <select

@@ -38,6 +38,7 @@ import { CheatsPanel } from './Panels/CheatsPanel';
 import { MemoryEditorPanel } from './Panels/MemoryEditorPanel';
 import { SaveStatesPanel } from './Panels/SaveStatesPanel';
 import { SettingsPanel } from './Panels/SettingsPanel';
+import { StatusHud } from './StatusHud';
 import { TouchControls } from './TouchControls';
 
 type ActivePanel = 'states' | 'cheats' | 'memory' | 'settings' | null;
@@ -102,6 +103,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     scaleY: 1,
   });
   const [isPortraitTouch, setIsPortraitTouch] = useState(false);
+  const [isPortraitFullWidth, setIsPortraitFullWidth] = useState(false);
 
   const isTouchDevice =
     typeof navigator !== 'undefined' &&
@@ -186,13 +188,17 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       const availW = Math.max(1, rect.width - padX);
       const availH = Math.max(1, rect.height - padY);
 
-      setIsPortraitTouch(showTouchControls && availH > availW * 1.05);
+      const portrait = showTouchControls && availH > availW * 1.05;
+      const portraitFitsWidth = portrait && availH >= (availW * 160) / 240;
+      setIsPortraitTouch(portrait);
+      setIsPortraitFullWidth(portraitFitsWidth && settings.aspectMode !== 'fill');
       setFrameSize(
         computeStageFrameSize(
           availW,
           availH,
           settings.aspectMode,
           window.devicePixelRatio || 1,
+          portrait,
         ),
       );
 
@@ -617,7 +623,10 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
             className={`canvas-frame ${settings.lcdFilter ? 'lcd-filter' : ''}`}
             style={
               frameSize
-                ? { width: `${frameSize.w}px`, height: `${frameSize.h}px` }
+                ? {
+                    width: isPortraitFullWidth ? '100%' : `${frameSize.w}px`,
+                    height: `${frameSize.h}px`,
+                  }
                 : undefined
             }
           >
@@ -635,6 +644,8 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
               }
             />
           </div>
+
+          <StatusHud visible={settings.showStatusHud} toolbarHidden={toolbarHidden} />
 
           {booting && (
             <div className="stage-overlay">

@@ -46,5 +46,12 @@ describe('canvasLayout', () => {
     // Integer mode on high-DPI Android landscape with menu bar visible (840x320 @ 3.0 DPR -> 960px tall -> 6x = 1440x960 -> 480x320 CSS px)
     const droidLandscapeInt = computeStageFrameSize(840, 320, 'integer', 3);
     expect(droidLandscapeInt).toEqual({ w: 480, h: 320 });
+
+    // Portrait mobile with fullWidthPortrait=true and enough height -> spans 100% width in both fit and integer
+    expect(computeStageFrameSize(412, 750, 'fit', 2.625, true)).toEqual({ w: 412, h: 275 });
+    expect(computeStageFrameSize(412, 750, 'integer', 2.625, true)).toEqual({ w: 412, h: 275 });
+
+    // Portrait with insufficient height (e.g. split-screen 412x200) -> falls back to fitting height
+    expect(computeStageFrameSize(412, 200, 'fit', 2.625, true)).toEqual({ w: 300, h: 200 });
   });
 });

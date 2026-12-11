@@ -342,7 +342,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       {thumb && (
                         <div className="rom-snapshot-preview">
                           <img src={thumb} alt={`${displayName} paused snapshot`} />
-                          <span className="rom-snapshot-tag">Paused snapshot ready</span>
                         </div>
                       )}
 

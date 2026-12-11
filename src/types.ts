@@ -54,6 +54,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
 export interface AppSettings {
   aspectMode: AspectMode;
   lcdFilter: boolean;
+  showStatusHud: boolean;
   volume: number;
   fastForwardMultiplier: number;
   touchVisibility: TouchVisibility;

@@ -494,8 +494,13 @@ code {
 }
 
 .emu-stage-portrait-touch {
+  width: 100%;
   align-items: flex-start;
   padding: 0;
+}
+
+.emu-stage-portrait-touch .canvas-frame {
+  width: 100%;
 }
 
 .emu-stage-portrait-touch.emu-stage-expanded {
@@ -1263,6 +1268,44 @@ code {
   border-color: var(--accent);
 }
 
+.status-hud {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 26;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(11, 14, 23, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.status-hud-fullscreen {
+  top: max(8px, env(safe-area-inset-top));
+}
+
+.status-hud-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-hud-charging {
+  color: #4ade80;
+}
+
+.status-hud-low {
+  color: #fbbf24;
+}
+
 .rom-snapshot-preview {
   position: relative;
   border-radius: 8px;
@@ -1278,19 +1321,6 @@ code {
   object-fit: cover;
   display: block;
   image-rendering: pixelated;
-}
-
-.rom-snapshot-tag {
-  position: absolute;
-  bottom: 6px;
-  left: 6px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(11, 14, 23, 0.82);
-  border: 1px solid rgba(99, 102, 241, 0.55);
-  color: #c7d2fe;
 }
 
 .state-row-auto {

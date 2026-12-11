@@ -152,7 +152,7 @@ export const App: React.FC = () => {
     setIsSyncingAll(true);
     try {
       for (const rom of roms) {
-        await syncSingleGame(rom.gameId, rom.title);
+        await syncSingleGame(rom.gameId, getRomDisplayName(rom));
       }
     } finally {
       setIsSyncingAll(false);
@@ -386,9 +386,8 @@ export const App: React.FC = () => {
           onSyncNow={(gameId) => syncSingleGame(gameId, activeRom.title).then(() => undefined)}
           onNotify={showToast}
           onExit={async () => {
-            const exiting = activeRom;
             setActiveRom(null);
-            await syncSingleGame(exiting.gameId, exiting.title);
+            await handleSyncAll();
             await refreshLibrary();
           }}
         />

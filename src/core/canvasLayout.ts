@@ -41,6 +41,7 @@ export function computeStageFrameSize(
   availH: number,
   aspectMode: AspectMode,
   devicePixelRatio = 1,
+  fullWidthPortrait = false,
 ): { w: number; h: number } {
   const safeW = Math.max(1, availW);
   const safeH = Math.max(1, availH);
@@ -50,6 +51,16 @@ export function computeStageFrameSize(
       w: Math.max(1, Math.floor(safeW)),
       h: Math.max(1, Math.floor(safeH)),
     };
+  }
+
+  if (fullWidthPortrait) {
+    const fullWidthHeight = (safeW * GBA_NATIVE_HEIGHT) / GBA_NATIVE_WIDTH;
+    if (safeH >= fullWidthHeight) {
+      return {
+        w: Math.max(1, Math.round(safeW)),
+        h: Math.max(1, Math.round(fullWidthHeight)),
+      };
+    }
   }
 
   if (aspectMode === 'integer') {

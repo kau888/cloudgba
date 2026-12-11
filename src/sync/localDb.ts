@@ -12,6 +12,7 @@ export function getDefaultSettings(): AppSettings {
   return {
     aspectMode: 'fit',
     lcdFilter: true,
+    showStatusHud: true,
     volume: 1,
     fastForwardMultiplier: 2,
     touchVisibility: 'auto',
