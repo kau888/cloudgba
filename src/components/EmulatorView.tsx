@@ -248,7 +248,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       window.visualViewport?.removeEventListener('resize', computeSize);
       observer?.disconnect();
     };
-  }, [settings.aspectMode, showTouchControls, panel, toolbarHidden, isFullscreen, booting]);
+  }, [settings.aspectMode, settings.showStatusHud, showTouchControls, panel, toolbarHidden, isFullscreen, booting]);
 
   // Track fullscreen changes
   useEffect(() => {
@@ -519,6 +519,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
           </button>
           <div className="emu-title-group">
             <strong>{displayTitle}</strong>
+            <StatusHud visible={settings.showStatusHud} />
             {isGoogleSignedIn && (
               <span className="emu-sync-label">
                 {syncState === 'syncing'
@@ -619,6 +620,19 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
           </button>
         </div>
       </header>
+      ) : settings.showStatusHud ? (
+        <div className="status-strip">
+          <StatusHud visible={true} />
+          <button
+            type="button"
+            className="status-strip-toggle"
+            title="Show menu bar"
+            aria-label="Show menu bar"
+            onClick={() => setToolbarHidden(false)}
+          >
+            <ChevronDown size={16} />
+          </button>
+        </div>
       ) : (
         <button
           type="button"
@@ -636,6 +650,10 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
           ref={stageRef}
           className={`emu-stage ${toolbarHidden ? 'emu-stage-expanded' : ''} ${
             isPortraitTouch ? 'emu-stage-portrait-touch' : ''
+          } ${
+            isPortraitTouch && toolbarHidden && !settings.showStatusHud
+              ? 'emu-stage-notch-pad'
+              : ''
           }`}
         >
           <div
@@ -663,8 +681,6 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
               }
             />
           </div>
-
-          <StatusHud visible={settings.showStatusHud} toolbarHidden={toolbarHidden} />
 
           {paused && !panel && !booting && !bootError && (
             <div className="paused-overlay">

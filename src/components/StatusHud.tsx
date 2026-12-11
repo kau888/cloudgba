@@ -12,7 +12,6 @@ interface NavigatorWithBattery extends Navigator {
 
 interface StatusHudProps {
   visible: boolean;
-  toolbarHidden: boolean;
 }
 
 function formatClock(): string {
@@ -22,7 +21,7 @@ function formatClock(): string {
   });
 }
 
-export const StatusHud: React.FC<StatusHudProps> = ({ visible, toolbarHidden }) => {
+export const StatusHud: React.FC<StatusHudProps> = ({ visible }) => {
   const [timeText, setTimeText] = useState<string>(() => formatClock());
   const [battery, setBattery] = useState<{ percent: number; charging: boolean } | null>(null);
 
@@ -78,7 +77,7 @@ export const StatusHud: React.FC<StatusHudProps> = ({ visible, toolbarHidden }) 
 
   return (
     <div
-      className={`status-hud ${toolbarHidden ? 'status-hud-fullscreen' : ''}`}
+      className="status-hud-inline"
       aria-label="Clock and battery status"
     >
       <span className="status-hud-item">
