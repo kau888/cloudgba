@@ -17,6 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { computeMgbaCanvasCrop, computeStageFrameSize } from '../core/canvasLayout';
 import { InputManager } from '../core/inputManager';
 import { getRomDisplayName } from '../core/librarySort';
 import { MgbaBridge } from '../core/mgbaBridge';
@@ -96,6 +97,11 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
   const [hasCustomBios, setHasCustomBios] = useState(false);
   const [connectedGamepads, setConnectedGamepads] = useState<string[]>([]);
   const [frameSize, setFrameSize] = useState<{ w: number; h: number } | null>(null);
+  const [canvasCrop, setCanvasCrop] = useState<{ scaleX: number; scaleY: number }>({
+    scaleX: 1,
+    scaleY: 1,
+  });
+  const [isPortraitTouch, setIsPortraitTouch] = useState(false);
 
   const isTouchDevice =
     typeof navigator !== 'undefined' &&
@@ -180,27 +186,22 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       const availW = Math.max(1, rect.width - padX);
       const availH = Math.max(1, rect.height - padY);
 
-      if (settings.aspectMode === 'fill') {
-        setFrameSize({ w: Math.floor(availW), h: Math.floor(availH) });
-        return;
-      }
+      setIsPortraitTouch(showTouchControls && availH > availW * 1.05);
+      setFrameSize(computeStageFrameSize(availW, availH, settings.aspectMode));
 
-      if (settings.aspectMode === 'integer') {
-        const mult = Math.max(1, Math.floor(Math.min(availW / 240, availH / 160)));
-        setFrameSize({ w: 240 * mult, h: 160 * mult });
-        return;
+      const canvas = canvasRef.current;
+      if (canvas) {
+        setCanvasCrop(computeMgbaCanvasCrop(canvas.width, canvas.height));
       }
-
-      const scale = Math.min(availW / 240, availH / 160);
-      setFrameSize({
-        w: Math.max(1, Math.floor(240 * scale)),
-        h: Math.max(1, Math.floor(160 * scale)),
-      });
     };
 
     computeSize();
     const rafId = window.requestAnimationFrame(computeSize);
+    const t1 = window.setTimeout(computeSize, 150);
+    const t2 = window.setTimeout(computeSize, 400);
     window.addEventListener('resize', computeSize);
+    window.addEventListener('orientationchange', computeSize);
+    window.visualViewport?.addEventListener('resize', computeSize);
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined' && stageRef.current) {
@@ -210,10 +211,14 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       window.removeEventListener('resize', computeSize);
+      window.removeEventListener('orientationchange', computeSize);
+      window.visualViewport?.removeEventListener('resize', computeSize);
       observer?.disconnect();
     };
-  }, [settings.aspectMode, showTouchControls, panel, toolbarHidden, isFullscreen]);
+  }, [settings.aspectMode, showTouchControls, panel, toolbarHidden, isFullscreen, booting]);
 
   // Track fullscreen changes
   useEffect(() => {
@@ -292,6 +297,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
         }
 
         bridge.setVolume(muted ? 0 : settings.volume);
+        setCanvasCrop(computeMgbaCanvasCrop(canvas.width, canvas.height));
         input.start();
         setBooting(false);
       } catch (err) {
@@ -594,7 +600,9 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       <div className="emu-workspace">
         <div
           ref={stageRef}
-          className={`emu-stage ${toolbarHidden ? 'emu-stage-expanded' : ''}`}
+          className={`emu-stage ${toolbarHidden ? 'emu-stage-expanded' : ''} ${
+            isPortraitTouch ? 'emu-stage-portrait-touch' : ''
+          }`}
         >
           <div
             className={`canvas-frame ${settings.lcdFilter ? 'lcd-filter' : ''}`}
@@ -604,7 +612,19 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
                 : undefined
             }
           >
-            <canvas ref={canvasRef} width={240} height={160} className={canvasClass} />
+            <canvas
+              ref={canvasRef}
+              width={240}
+              height={160}
+              className={canvasClass}
+              style={
+                canvasCrop.scaleX !== 1 || canvasCrop.scaleY !== 1
+                  ? {
+                      transform: `scale(${canvasCrop.scaleX}, ${canvasCrop.scaleY})`,
+                    }
+                  : undefined
+              }
+            />
           </div>
 
           {booting && (

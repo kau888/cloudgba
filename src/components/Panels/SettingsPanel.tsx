@@ -55,9 +55,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             value={settings.aspectMode}
             onChange={(e) => onUpdateSettings({ aspectMode: e.target.value as AspectMode })}
           >
-            <option value="fit">3:2 Fit (Smooth)</option>
+            <option value="fit">Fit Screen (Keep 3:2)</option>
             <option value="integer">Pixel-Perfect (Integer)</option>
-            <option value="fill">Stretch to Fill</option>
+            <option value="fill">Fill Entire Screen (Stretch)</option>
           </select>
         </div>
 

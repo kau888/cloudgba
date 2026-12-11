@@ -427,8 +427,10 @@ code {
 
 /* Emulator View */
 .emu-shell {
+  position: fixed;
+  inset: 0;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: #06080f;
@@ -491,10 +493,17 @@ code {
   padding: 0;
 }
 
+.emu-stage-portrait-touch {
+  align-items: flex-start;
+  padding-left: 0;
+  padding-right: 0;
+}
+
 .canvas-frame {
   position: relative;
   max-width: 100%;
   max-height: 100%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -504,6 +513,7 @@ code {
   display: block;
   width: 100% !important;
   height: 100% !important;
+  transform-origin: center center;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   background: #000;
