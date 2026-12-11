@@ -116,6 +116,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </select>
         </div>
 
+        <label className="setting-row">
+          <span>Show On-Screen FF Button</span>
+          <input
+            type="checkbox"
+            checked={settings.showTouchFastForward}
+            onChange={(e) => onUpdateSettings({ showTouchFastForward: e.target.checked })}
+          />
+        </label>
+
         <div className="setting-row">
           <span>Opacity ({Math.round(settings.touchOpacity * 100)}%)</span>
           <input

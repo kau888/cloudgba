@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   FastForward,
   Maximize,
@@ -81,6 +83,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
   const [ffToggle, setFfToggle] = useState(false);
   const [ffHeld, setFfHeld] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [toolbarHidden, setToolbarHidden] = useState(false);
   const [panel, setPanel] = useState<ActivePanel>(null);
   const [states, setStates] = useState<SaveStateRecord[]>([]);
   const [cheats, setCheats] = useState<CheatEntry[]>([]);
@@ -143,11 +146,15 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     computeSize();
     window.addEventListener('resize', computeSize);
     return () => window.removeEventListener('resize', computeSize);
-  }, [settings.aspectMode, showTouchControls, panel]);
+  }, [settings.aspectMode, showTouchControls, panel, toolbarHidden]);
 
   // Track fullscreen changes
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) setToolbarHidden(false);
+    };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
@@ -371,7 +378,8 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
 
   return (
     <div className="emu-shell">
-      <header className="emu-toolbar">
+      {!toolbarHidden ? (
+        <header className="emu-toolbar">
         <div className="row-gap">
           <button className="btn btn-secondary btn-sm" onClick={() => void handleExit()}>
             <ArrowLeft size={16} />
@@ -459,14 +467,37 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
           </button>
 
           <button
-            className="btn btn-icon btn-sm hide-sm"
+            className="btn btn-icon btn-sm"
             title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
             onClick={() => void handleToggleFullscreen()}
           >
             {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
           </button>
+
+          <button
+            className="btn btn-icon btn-sm"
+            title="Hide menu bar"
+            aria-label="Hide menu bar"
+            onClick={() => {
+              setPanel(null);
+              setToolbarHidden(true);
+            }}
+          >
+            <ChevronUp size={16} />
+          </button>
         </div>
       </header>
+      ) : (
+        <button
+          type="button"
+          className="floating-menu-toggle"
+          title="Show menu bar"
+          aria-label="Show menu bar"
+          onClick={() => setToolbarHidden(false)}
+        >
+          <ChevronDown size={18} />
+        </button>
+      )}
 
       <div className="emu-workspace">
         <div ref={stageRef} className="emu-stage">
@@ -563,6 +594,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
         visible={showTouchControls && !bootError}
         opacity={settings.touchOpacity}
         scale={settings.touchScale}
+        showFastForward={settings.showTouchFastForward}
         fastForwardActive={ffToggle}
         onButtonChange={(btn: GbaButton, pressed: boolean) =>
           inputRef.current?.setTouchButton(btn, pressed)

@@ -5,7 +5,7 @@
  * 3) Bypasses Google OAuth & Google Drive API requests cleanly.
  */
 
-const CACHE_NAME = 'cloudgba-cache-v2';
+const CACHE_NAME = 'cloudgba-cache-v3';
 
 const GOOGLE_BYPASS_HOSTS = new Set([
   'accounts.google.com',

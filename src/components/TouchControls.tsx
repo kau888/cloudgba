@@ -5,6 +5,7 @@ interface TouchControlsProps {
   visible: boolean;
   opacity: number;
   scale: number;
+  showFastForward: boolean;
   fastForwardActive: boolean;
   onButtonChange: (button: GbaButton, pressed: boolean) => void;
   onDpadChange: (directions: GbaButton[]) => void;
@@ -23,6 +24,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   visible,
   opacity,
   scale,
+  showFastForward,
   fastForwardActive,
   onButtonChange,
   onDpadChange,
@@ -103,13 +105,15 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           L
         </button>
 
-        <button
-          type="button"
-          className={`touch-ff-btn ${fastForwardActive ? 'active' : ''}`}
-          onClick={onToggleFastForward}
-        >
-          FF
-        </button>
+        {showFastForward && (
+          <button
+            type="button"
+            className={`touch-ff-btn ${fastForwardActive ? 'active' : ''}`}
+            onClick={onToggleFastForward}
+          >
+            FF
+          </button>
+        )}
 
         <button
           type="button"

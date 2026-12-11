@@ -15,6 +15,7 @@ export function getDefaultSettings(): AppSettings {
     volume: 1,
     fastForwardMultiplier: 2,
     touchVisibility: 'auto',
+    showTouchFastForward: true,
     touchOpacity: 0.72,
     touchScale: 1,
     deviceName: defaultDevice,

@@ -49,6 +49,7 @@ export interface AppSettings {
   volume: number;
   fastForwardMultiplier: number;
   touchVisibility: TouchVisibility;
+  showTouchFastForward: boolean;
   touchOpacity: number;
   touchScale: number;
   deviceName: string;
