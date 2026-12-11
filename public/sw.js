@@ -5,7 +5,7 @@
  * 3) Bypasses Google OAuth & Google Drive API requests cleanly.
  */
 
-const CACHE_NAME = 'cloudgba-cache-v1';
+const CACHE_NAME = 'cloudgba-cache-v2';
 
 const GOOGLE_BYPASS_HOSTS = new Set([
   'accounts.google.com',
@@ -91,6 +91,26 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
+      const isDocumentRequest =
+        request.mode === 'navigate' || url.pathname.endsWith('/index.html');
+
+      if (isDocumentRequest) {
+        try {
+          const networkResponse = await fetch(request);
+          if (networkResponse && networkResponse.ok) {
+            cache.put(request, networkResponse.clone());
+            return withIsolationHeaders(networkResponse);
+          }
+        } catch {
+          // Offline — fall through to cache
+        }
+        const cachedDoc =
+          (await cache.match(request, { ignoreSearch: true })) ||
+          (await cache.match('./index.html'));
+        if (cachedDoc) return withIsolationHeaders(cachedDoc);
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
+      }
+
       const cached = await cache.match(request, { ignoreSearch: true });
 
       const networkPromise = fetch(request)
@@ -110,11 +130,6 @@ self.addEventListener('fetch', (event) => {
       const networkResponse = await networkPromise;
       if (networkResponse) {
         return withIsolationHeaders(networkResponse);
-      }
-
-      if (request.mode === 'navigate') {
-        const fallback = await cache.match('./index.html');
-        if (fallback) return withIsolationHeaders(fallback);
       }
 
       return new Response('Offline', { status: 503, statusText: 'Offline' });

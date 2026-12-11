@@ -3,6 +3,7 @@ import { ConflictModal } from './components/ConflictModal';
 import { DriveModal } from './components/DriveModal';
 import { EmulatorView } from './components/EmulatorView';
 import { LibraryView } from './components/LibraryView';
+import { extractGbaRomsFromFile } from './core/romLoader';
 import { buildGameId, computeSha256, parseGbaHeader } from './core/romMetadata';
 import {
   getStoredUser,
@@ -37,6 +38,7 @@ export const App: React.FC = () => {
   const [conflictQueue, setConflictQueue] = useState<SyncConflict[]>([]);
   const [resolvingConflict, setResolvingConflict] = useState(false);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
+  const [isAddingRom, setIsAddingRom] = useState(false);
   const [lastSyncMessage, setLastSyncMessage] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -132,37 +134,55 @@ export const App: React.FC = () => {
     }
   }, [roms, syncSingleGame]);
 
-  const handleAddRoms = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList).filter((f) => /\.gba$/i.test(f.name));
-    if (files.length === 0) {
-      showToast('Please choose valid .gba ROM file(s).');
-      return;
+  const handleAddRoms = async (files: File[]) => {
+    if (files.length === 0) return;
+    setIsAddingRom(true);
+    let addedCount = 0;
+    let lastTitle = '';
+
+    try {
+      for (const file of files) {
+        const extractedRoms = await extractGbaRomsFromFile(file);
+        for (const item of extractedRoms) {
+          const header = parseGbaHeader(item.bytes);
+          const sha256 = await computeSha256(item.bytes);
+          const gameId = buildGameId(header.title, sha256, item.fileName);
+          const existing = await localDb.getRom(gameId);
+          const title =
+            header.title === 'UNTITLED GBA'
+              ? item.fileName.replace(/\.gba$/i, '')
+              : header.title;
+
+          const record: RomRecord = {
+            gameId,
+            title,
+            gameCode: header.gameCode,
+            makerCode: header.makerCode,
+            hasRtc: header.hasRtc,
+            sha256,
+            fileName: item.fileName,
+            romBytes: item.bytes,
+            addedAt: existing?.addedAt ?? Date.now(),
+            lastPlayedAt: existing?.lastPlayedAt ?? 0,
+          };
+          await localDb.putRom(record);
+          void syncSingleGame(record.gameId, record.title);
+          addedCount++;
+          lastTitle = record.title;
+        }
+      }
+
+      await refreshLibrary();
+      if (addedCount === 1) {
+        showToast(`Added ${lastTitle}`);
+      } else if (addedCount > 1) {
+        showToast(`Added ${addedCount} GBA games`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add ROM');
+    } finally {
+      setIsAddingRom(false);
     }
-
-    for (const file of files) {
-      const romBytes = new Uint8Array(await file.arrayBuffer());
-      const header = parseGbaHeader(romBytes);
-      const sha256 = await computeSha256(romBytes);
-      const gameId = buildGameId(header.title, sha256, file.name);
-      const existing = await localDb.getRom(gameId);
-
-      const record: RomRecord = {
-        gameId,
-        title: header.title === 'UNTITLED GBA' ? file.name.replace(/\.gba$/i, '') : header.title,
-        gameCode: header.gameCode,
-        makerCode: header.makerCode,
-        hasRtc: header.hasRtc,
-        sha256,
-        fileName: file.name,
-        romBytes,
-        addedAt: existing?.addedAt ?? Date.now(),
-        lastPlayedAt: existing?.lastPlayedAt ?? 0,
-      };
-      await localDb.putRom(record);
-      void syncSingleGame(record.gameId, record.title);
-    }
-
-    await refreshLibrary();
   };
 
   const launchRom = async (rom: RomRecord) => {
@@ -332,6 +352,7 @@ export const App: React.FC = () => {
           isGoogleSignedIn={isSignedIn}
           googleUser={googleUser}
           coiReady={typeof window !== 'undefined' ? Boolean(window.crossOriginIsolated) : true}
+          isAddingRom={isAddingRom}
           onAddRoms={(files) => void handleAddRoms(files)}
           onPlayRom={(rom) => void handlePlayRom(rom)}
           onDeleteRom={(rom) => void handleDeleteRom(rom)}

@@ -20,7 +20,8 @@ interface LibraryViewProps {
   isGoogleSignedIn: boolean;
   googleUser: GoogleUserInfo | null;
   coiReady: boolean;
-  onAddRoms: (files: FileList | File[]) => void;
+  isAddingRom: boolean;
+  onAddRoms: (files: File[]) => void;
   onPlayRom: (rom: RomRecord) => void;
   onDeleteRom: (rom: RomRecord) => void;
   onExportSave: (rom: RomRecord) => void;
@@ -64,6 +65,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   isGoogleSignedIn,
   googleUser,
   coiReady,
+  isAddingRom,
   onAddRoms,
   onPlayRom,
   onDeleteRom,
@@ -73,7 +75,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onSyncAll,
   isSyncingAll,
 }) => {
-  const romInputRef = useRef<HTMLInputElement>(null);
   const savInputRef = useRef<HTMLInputElement>(null);
   const [importTargetRom, setImportTargetRom] = useState<RomRecord | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -81,8 +82,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    if (e.dataTransfer.files.length > 0) {
-      onAddRoms(e.dataTransfer.files);
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length > 0) {
+      onAddRoms(dropped);
     }
   };
 
@@ -133,10 +135,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </button>
           )}
 
-          <button className="btn btn-primary" onClick={() => romInputRef.current?.click()}>
+          <label
+            htmlFor="cloudgba-rom-input"
+            className={`btn btn-primary ${isAddingRom ? 'btn-disabled' : ''}`}
+          >
             <FolderPlus size={16} />
-            <span>Add GBA ROM</span>
-          </button>
+            <span>{isAddingRom ? 'Adding ROM...' : 'Add GBA ROM'}</span>
+          </label>
         </div>
       </header>
 
@@ -148,31 +153,32 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
 
       <input
-        ref={romInputRef}
+        id="cloudgba-rom-input"
+        className="sr-only-input"
         type="file"
-        accept=".gba,application/octet-stream"
         multiple
-        hidden
+        disabled={isAddingRom}
         onChange={(e) => {
-          if (e.target.files && e.target.files.length > 0) {
-            onAddRoms(e.target.files);
-            e.target.value = '';
+          const picked = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          if (picked.length > 0) {
+            onAddRoms(picked);
           }
         }}
       />
 
       <input
         ref={savInputRef}
+        className="sr-only-input"
         type="file"
-        accept=".sav"
-        hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file && importTargetRom) {
-            onImportSave(importTargetRom, file);
-          }
+          const target = importTargetRom;
           setImportTargetRom(null);
           e.target.value = '';
+          if (file && target) {
+            onImportSave(target, file);
+          }
         }}
       />
 
@@ -182,15 +188,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <Gamepad2 size={52} className="empty-icon" />
             <h2>Your GBA Library is Empty</h2>
             <p>
-              Drop a <code>.gba</code> ROM file anywhere here or tap <strong>Add GBA ROM</strong>.
+              Drop a <code>.gba</code> or <code>.zip</code> ROM file anywhere here or tap{' '}
+              <strong>Add GBA ROM</strong>.
               <br />
               ROMs stay 100% on this device. Saves &amp; save states store locally and auto-sync to{' '}
               <code>/GBA_Emulator_Saves</code> in Google Drive when connected.
             </p>
-            <button className="btn btn-primary btn-lg" onClick={() => romInputRef.current?.click()}>
+            <label
+              htmlFor="cloudgba-rom-input"
+              className={`btn btn-primary btn-lg ${isAddingRom ? 'btn-disabled' : ''}`}
+            >
               <FolderPlus size={18} />
-              Choose .gba ROM File
-            </button>
+              {isAddingRom ? 'Adding ROM...' : 'Choose .gba or .zip ROM'}
+            </label>
           </div>
         ) : (
           <div className="rom-grid">
