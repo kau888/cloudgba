@@ -101,12 +101,12 @@ export class SyncEngine {
 
     const states = await this.store.listSaveStates(gameId);
     for (const st of states) {
-      const fileName = `slot${st.slot}.ss`;
+      const fileName = st.slot === 0 ? 'autosave.ss' : `slot${st.slot}.ss`;
       localMap.set(fileName, {
         kind: 'state',
         slot: st.slot,
         fileName,
-        fileLabel: `Save State Slot ${st.slot}`,
+        fileLabel: st.slot === 0 ? 'Auto-Resume Snapshot' : `Save State Slot ${st.slot}`,
         data: st.data,
         sha256: st.sha256,
         updatedAt: st.updatedAt,
@@ -134,6 +134,7 @@ export class SyncEngine {
       if (
         remoteName === 'battery.sav' ||
         remoteName === 'cheats.json' ||
+        remoteName === 'autosave.ss' ||
         /^slot[1-5]\.ss$/.test(remoteName)
       ) {
         allNames.add(remoteName);
@@ -342,6 +343,20 @@ export class SyncEngine {
     if (fileName === 'battery.sav') {
       await this.store.putSave({
         gameId,
+        data: bytes,
+        sha256,
+        updatedAt,
+        lastSyncedSha256: sha256,
+        lastSyncedDriveTime: driveTime,
+      });
+      return;
+    }
+
+    if (fileName === 'autosave.ss') {
+      await this.store.putSaveState({
+        id: `${gameId}:slot0`,
+        gameId,
+        slot: 0,
         data: bytes,
         sha256,
         updatedAt,

@@ -27,6 +27,14 @@ export type AspectMode = 'fit' | 'integer' | 'fill';
 
 export type TouchVisibility = 'auto' | 'always' | 'hidden';
 
+export type LibrarySortOption =
+  | 'lastSaved'
+  | 'lastPlayed'
+  | 'nameAsc'
+  | 'nameDesc'
+  | 'dateAdded'
+  | 'sizeDesc';
+
 export type KeyBindings = Record<GbaButton | 'FastForward', string>;
 
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
@@ -53,12 +61,15 @@ export interface AppSettings {
   touchOpacity: number;
   touchScale: number;
   deviceName: string;
+  librarySort: LibrarySortOption;
   keyBindings: KeyBindings;
 }
 
 export interface RomRecord {
   gameId: string;
   title: string;
+  customName?: string;
+  description?: string;
   gameCode: string;
   makerCode: string;
   hasRtc: boolean;

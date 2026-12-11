@@ -10,6 +10,7 @@ export interface LoadRomParams {
   fileName: string;
   romBytes: Uint8Array;
   saveBytes?: Uint8Array | null;
+  autoSaveStateBytes?: Uint8Array | null;
   biosBytes?: Uint8Array | null;
   cheats?: CheatEntry[];
   watches?: MemoryWatch[];
@@ -24,6 +25,7 @@ export class MgbaBridge {
   private currentBaseName = '';
   private currentSavePath = '';
   private currentCheatsPath = '';
+  private currentAutoSavePath = '';
   private running = false;
   private paused = false;
 
@@ -102,6 +104,7 @@ export class MgbaBridge {
     this.ensureDir(paths.savePath);
     this.ensureDir(paths.saveStatePath);
     this.ensureDir(paths.cheatsPath);
+    this.ensureDir(paths.autosave);
 
     if (params.biosBytes && params.biosBytes.length > 0) {
       this.module.FS.writeFile('/gba_bios.bin', params.biosBytes);
@@ -118,6 +121,7 @@ export class MgbaBridge {
     const romPath = `${paths.gamePath}/${safeFileName}`;
     const savePath = `${paths.savePath}/${baseName}.sav`;
     const cheatsPath = `${paths.cheatsPath}/${baseName}.cheats`;
+    const autoSavePath = `${paths.autosave}/${baseName}_auto.ss`;
 
     this.module.FS.writeFile(romPath, params.romBytes);
 
@@ -132,6 +136,22 @@ export class MgbaBridge {
         // Ignore
       }
     }
+
+    const hasAutoState = Boolean(
+      params.autoSaveStateBytes && params.autoSaveStateBytes.length > 0,
+    );
+    if (hasAutoState && params.autoSaveStateBytes) {
+      this.module.FS.writeFile(autoSavePath, params.autoSaveStateBytes);
+    } else {
+      try {
+        if (this.module.FS.analyzePath(autoSavePath).exists) {
+          this.module.FS.unlink(autoSavePath);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    this.module.setCoreSettings({ restoreAutoSaveStateOnLoad: hasAutoState });
 
     const cheatsContent = serializeMgbaCheatsFile(params.cheats ?? [], params.watches ?? []);
     if (cheatsContent.trim().length > 0) {
@@ -159,6 +179,7 @@ export class MgbaBridge {
     this.currentBaseName = baseName;
     this.currentSavePath = savePath;
     this.currentCheatsPath = cheatsPath;
+    this.currentAutoSavePath = autoSavePath;
     this.running = true;
     this.paused = false;
 
@@ -211,6 +232,24 @@ export class MgbaBridge {
       : this.module.loadState(slot);
   }
 
+  captureAutoSaveState(): Uint8Array | null {
+    if (!this.module || !this.running) return null;
+    try {
+      const ok = this.module.forceAutoSaveState();
+      if (!ok) return null;
+      const auto = this.module.getAutoSaveState();
+      return auto?.data ? auto.data.slice() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  loadAutoSaveStateBytes(bytes: Uint8Array): boolean {
+    if (!this.module || !this.running || !this.currentAutoSavePath) return false;
+    this.module.FS.writeFile(this.currentAutoSavePath, bytes);
+    return this.module.loadAutoSaveState();
+  }
+
   applyCheats(cheats: CheatEntry[], watches: MemoryWatch[]): boolean {
     if (!this.module || !this.running || !this.currentCheatsPath) return false;
     const content = serializeMgbaCheatsFile(cheats, watches);
@@ -261,6 +300,14 @@ export class MgbaBridge {
 
   quickReload(): void {
     if (!this.module || !this.running) return;
+    this.module.setCoreSettings({ restoreAutoSaveStateOnLoad: false });
+    try {
+      if (this.currentAutoSavePath && this.module.FS.analyzePath(this.currentAutoSavePath).exists) {
+        this.module.FS.unlink(this.currentAutoSavePath);
+      }
+    } catch {
+      // Ignore
+    }
     this.module.quickReload();
   }
 

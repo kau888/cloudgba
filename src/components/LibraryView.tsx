@@ -1,20 +1,35 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
   Clock,
   Cloud,
   CloudOff,
   Download,
   FolderPlus,
   Gamepad2,
+  Pencil,
   Play,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import type { GoogleUserInfo, RomRecord, SyncBadgeState } from '../types';
+import { getRomDisplayName, sortAndFilterRoms } from '../core/librarySort';
+import { resolveStateThumbnail } from '../core/stateThumbnail';
+import type {
+  GoogleUserInfo,
+  LibrarySortOption,
+  RomRecord,
+  SaveStateRecord,
+  SyncBadgeState,
+} from '../types';
 
 interface LibraryViewProps {
   roms: RomRecord[];
+  autoSnapshots: Record<string, SaveStateRecord>;
+  lastSavedByGame: Record<string, number>;
+  sortBy: LibrarySortOption;
   syncStates: Record<string, SyncBadgeState>;
   isOnline: boolean;
   isGoogleSignedIn: boolean;
@@ -24,6 +39,11 @@ interface LibraryViewProps {
   onAddRoms: (files: File[]) => void;
   onPlayRom: (rom: RomRecord) => void;
   onDeleteRom: (rom: RomRecord) => void;
+  onUpdateRomMeta: (
+    gameId: string,
+    patch: { customName: string; description: string },
+  ) => void;
+  onChangeSort: (sort: LibrarySortOption) => void;
   onExportSave: (rom: RomRecord) => void;
   onImportSave: (rom: RomRecord, file: File) => void;
   onOpenDriveModal: () => void;
@@ -60,6 +80,9 @@ function renderSyncBadge(state: SyncBadgeState | undefined, signedIn: boolean) {
 
 export const LibraryView: React.FC<LibraryViewProps> = ({
   roms,
+  autoSnapshots,
+  lastSavedByGame,
+  sortBy,
   syncStates,
   isOnline,
   isGoogleSignedIn,
@@ -69,6 +92,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onAddRoms,
   onPlayRom,
   onDeleteRom,
+  onUpdateRomMeta,
+  onChangeSort,
   onExportSave,
   onImportSave,
   onOpenDriveModal,
@@ -78,6 +103,36 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const savInputRef = useRef<HTMLInputElement>(null);
   const [importTargetRom, setImportTargetRom] = useState<RomRecord | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingRom, setEditingRom] = useState<RomRecord | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+
+  const visibleRoms = useMemo(
+    () =>
+      sortAndFilterRoms(roms, {
+        sortBy,
+        query: searchQuery,
+        lastSavedByGame,
+      }),
+    [roms, sortBy, searchQuery, lastSavedByGame],
+  );
+
+  const openEditModal = (rom: RomRecord) => {
+    setEditingRom(rom);
+    setEditName(rom.customName ?? '');
+    setEditDescription(rom.description ?? '');
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRom) return;
+    onUpdateRomMeta(editingRom.gameId, {
+      customName: editName,
+      description: editDescription,
+    });
+    setEditingRom(null);
+  };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -203,66 +258,222 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </label>
           </div>
         ) : (
-          <div className="rom-grid">
-            {roms.map((rom) => (
-              <article key={rom.gameId} className="rom-card">
-                <div className="rom-card-header">
-                  <div>
-                    <h3 title={rom.fileName}>{rom.title}</h3>
-                    <div className="rom-meta">
-                      <span>{rom.gameCode}</span>
-                      <span>•</span>
-                      <span>{(rom.romBytes.length / (1024 * 1024)).toFixed(1)} MB</span>
-                      {rom.hasRtc && (
-                        <span className="badge badge-rtc" title="Real-Time Clock supported">
-                          <Clock size={11} /> RTC
-                        </span>
+          <>
+            <div className="library-controls">
+              <div className="library-search">
+                <Search size={16} className="library-search-icon" />
+                <input
+                  type="text"
+                  className="text-input"
+                  placeholder="Search games or descriptions..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-xs"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="library-sort">
+                <ArrowUpDown size={15} className="muted-text" />
+                <select
+                  className="text-input input-sm"
+                  aria-label="Sort games by"
+                  value={sortBy}
+                  onChange={(e) => onChangeSort(e.target.value as LibrarySortOption)}
+                >
+                  <option value="lastSaved">Sort: Last Saved</option>
+                  <option value="lastPlayed">Sort: Last Played</option>
+                  <option value="nameAsc">Sort: Name (A → Z)</option>
+                  <option value="nameDesc">Sort: Name (Z → A)</option>
+                  <option value="dateAdded">Sort: Date Added</option>
+                  <option value="sizeDesc">Sort: ROM Size</option>
+                </select>
+                <span className="muted-text">
+                  {visibleRoms.length} of {roms.length}
+                </span>
+              </div>
+            </div>
+
+            {visibleRoms.length === 0 ? (
+              <div className="empty-state">
+                <p>No games match "{searchQuery}".</p>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setSearchQuery('')}
+                >
+                  Clear Search
+                </button>
+              </div>
+            ) : (
+              <div className="rom-grid">
+                {visibleRoms.map((rom) => {
+                  const snapshot = autoSnapshots[rom.gameId];
+                  const thumb = snapshot ? resolveStateThumbnail(snapshot) : undefined;
+                  const displayName = getRomDisplayName(rom);
+                  const lastSavedAt = lastSavedByGame[rom.gameId] ?? 0;
+                  return (
+                    <article key={rom.gameId} className="rom-card">
+                      <div className="rom-card-header">
+                        <div>
+                          <h3 title={rom.fileName}>{displayName}</h3>
+                          <div className="rom-meta">
+                            <span>{rom.gameCode}</span>
+                            <span>•</span>
+                            <span>{(rom.romBytes.length / (1024 * 1024)).toFixed(1)} MB</span>
+                            {rom.hasRtc && (
+                              <span className="badge badge-rtc" title="Real-Time Clock supported">
+                                <Clock size={11} /> RTC
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {renderSyncBadge(syncStates[rom.gameId], isGoogleSignedIn)}
+                      </div>
+
+                      {thumb && (
+                        <div className="rom-snapshot-preview">
+                          <img src={thumb} alt={`${displayName} paused snapshot`} />
+                          <span className="rom-snapshot-tag">Paused snapshot ready</span>
+                        </div>
                       )}
-                    </div>
-                  </div>
-                  {renderSyncBadge(syncStates[rom.gameId], isGoogleSignedIn)}
-                </div>
 
-                <p className="rom-filename" title={rom.fileName}>
-                  {rom.fileName}
-                </p>
-                <p className="rom-played">Last played: {formatRelativeTime(rom.lastPlayedAt)}</p>
+                      {rom.description && (
+                        <p className="rom-description">{rom.description}</p>
+                      )}
 
-                <div className="rom-actions">
-                  <button className="btn btn-primary flex-1" onClick={() => onPlayRom(rom)}>
-                    <Play size={16} />
-                    Play
-                  </button>
-                  <button
-                    className="btn btn-icon"
-                    title="Export .sav file"
-                    onClick={() => onExportSave(rom)}
-                  >
-                    <Download size={16} />
-                  </button>
-                  <button
-                    className="btn btn-icon"
-                    title="Import .sav file"
-                    onClick={() => {
-                      setImportTargetRom(rom);
-                      savInputRef.current?.click();
-                    }}
-                  >
-                    <Upload size={16} />
-                  </button>
-                  <button
-                    className="btn btn-icon btn-danger-ghost"
-                    title="Remove game from library"
-                    onClick={() => onDeleteRom(rom)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+                      <p className="rom-filename" title={rom.fileName}>
+                        {rom.fileName}
+                      </p>
+                      <div className="rom-timestamps">
+                        <span>
+                          Last saved: {lastSavedAt ? formatRelativeTime(lastSavedAt) : 'Not saved yet'}
+                        </span>
+                        <span>Last played: {formatRelativeTime(rom.lastPlayedAt)}</span>
+                      </div>
+
+                      <div className="rom-actions">
+                        <button className="btn btn-primary flex-1" onClick={() => onPlayRom(rom)}>
+                          <Play size={16} />
+                          {snapshot ? 'Continue' : 'Play'}
+                        </button>
+                        <button
+                          className="btn btn-icon"
+                          title="Edit name and description"
+                          onClick={() => openEditModal(rom)}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          className="btn btn-icon"
+                          title="Export .sav file"
+                          onClick={() => onExportSave(rom)}
+                        >
+                          <Download size={16} />
+                        </button>
+                        <button
+                          className="btn btn-icon"
+                          title="Import .sav file"
+                          onClick={() => {
+                            setImportTargetRom(rom);
+                            savInputRef.current?.click();
+                          }}
+                        >
+                          <Upload size={16} />
+                        </button>
+                        <button
+                          className="btn btn-icon btn-danger-ghost"
+                          title="Remove game from library"
+                          onClick={() => onDeleteRom(rom)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </main>
+
+      {editingRom && (
+        <div className="modal-backdrop" onClick={() => setEditingRom(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title">
+                <Pencil size={18} />
+                <h2>Edit Game Info</h2>
+              </div>
+              <button className="btn btn-icon" onClick={() => setEditingRom(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form className="modal-body" onSubmit={handleSaveEdit}>
+              <label className="field-label">
+                <div className="row-between">
+                  <span>Display Name</span>
+                  {editName && (
+                    <button
+                      type="button"
+                      className="link-value"
+                      onClick={() => setEditName('')}
+                    >
+                      Reset to "{editingRom.title}"
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  className="text-input"
+                  placeholder={editingRom.title}
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  maxLength={80}
+                />
+              </label>
+
+              <label className="field-label">
+                Description / Notes
+                <textarea
+                  className="text-input cheat-textarea"
+                  rows={3}
+                  placeholder="Add notes (e.g. Nuzlocke run, 6 badges, current team...)"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  maxLength={300}
+                />
+              </label>
+
+              <div className="row-between">
+                <span className="muted-text">ROM: {editingRom.fileName}</span>
+                <div className="row-gap">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setEditingRom(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary">
+                    Save Details
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

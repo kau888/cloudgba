@@ -18,8 +18,10 @@ import {
   X,
 } from 'lucide-react';
 import { InputManager } from '../core/inputManager';
+import { getRomDisplayName } from '../core/librarySort';
 import { MgbaBridge } from '../core/mgbaBridge';
 import { computeSha256 } from '../core/romMetadata';
+import { resolveStateThumbnail } from '../core/stateThumbnail';
 import { localDb } from '../sync/localDb';
 import { serializeCheatsPayload } from '../sync/syncEngine';
 import type {
@@ -53,6 +55,7 @@ interface EmulatorViewProps {
     watches: MemoryWatch[],
   ) => Promise<void>;
   onSyncNow: (gameId: string) => Promise<void>;
+  onNotify?: (message: string) => void;
   onExit: () => Promise<void>;
 }
 
@@ -66,6 +69,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
   onPersistState,
   onPersistCheats,
   onSyncNow,
+  onNotify,
   onExit,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -73,6 +77,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
   const bridgeRef = useRef<MgbaBridge | null>(null);
   const inputRef = useRef<InputManager | null>(null);
   const lastSavedShaRef = useRef<string>('');
+  const pausedRef = useRef(false);
   const romRef = useRef(rom);
   romRef.current = rom;
 
@@ -90,7 +95,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
   const [watches, setWatches] = useState<MemoryWatch[]>([]);
   const [hasCustomBios, setHasCustomBios] = useState(false);
   const [connectedGamepads, setConnectedGamepads] = useState<string[]>([]);
-  const [integerSize, setIntegerSize] = useState<{ w: number; h: number } | null>(null);
+  const [frameSize, setFrameSize] = useState<{ w: number; h: number } | null>(null);
 
   const isTouchDevice =
     typeof navigator !== 'undefined' &&
@@ -110,6 +115,32 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     lastSavedShaRef.current = sha;
     await onPersistSave(romRef.current.gameId, saveBytes);
   }, [onPersistSave]);
+
+  const capturePauseSnapshot = useCallback(async () => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !bridge.isRunning) return;
+    const data = bridge.captureAutoSaveState();
+    if (data && data.length > 0) {
+      const sha256 = await computeSha256(data);
+      const thumbnail =
+        bridge.captureScreenshotDataUrl() ?? resolveStateThumbnail({ data });
+      const record: SaveStateRecord = {
+        id: `${romRef.current.gameId}:slot0`,
+        gameId: romRef.current.gameId,
+        slot: 0,
+        data,
+        thumbnail,
+        sha256,
+        updatedAt: Date.now(),
+      };
+      await onPersistState(record);
+      setStates((prev) => {
+        const filtered = prev.filter((s) => s.slot !== 0);
+        return [record, ...filtered].sort((a, b) => a.slot - b.slot);
+      });
+    }
+    await flushSaveToLocal();
+  }, [flushSaveToLocal, onPersistState]);
 
   // Keep fast-forward synced with toggle + Spacebar hold + multiplier setting
   useEffect(() => {
@@ -131,22 +162,58 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     inputRef.current?.setBindings(settings.keyBindings);
   }, [settings.keyBindings]);
 
-  // Integer pixel-perfect sizing calculation
+  // Dynamic responsive sizing for all aspect modes (expands when menu bar hides, shrinks when shown)
   useEffect(() => {
     const computeSize = () => {
       const stage = stageRef.current;
-      if (!stage || settings.aspectMode !== 'integer') {
-        setIntegerSize(null);
+      if (!stage) return;
+
+      const rect = stage.getBoundingClientRect();
+      const style = window.getComputedStyle(stage);
+      const padX =
+        (Number.parseFloat(style.paddingLeft) || 0) +
+        (Number.parseFloat(style.paddingRight) || 0);
+      const padY =
+        (Number.parseFloat(style.paddingTop) || 0) +
+        (Number.parseFloat(style.paddingBottom) || 0);
+
+      const availW = Math.max(1, rect.width - padX);
+      const availH = Math.max(1, rect.height - padY);
+
+      if (settings.aspectMode === 'fill') {
+        setFrameSize({ w: Math.floor(availW), h: Math.floor(availH) });
         return;
       }
-      const rect = stage.getBoundingClientRect();
-      const mult = Math.max(1, Math.floor(Math.min(rect.width / 240, rect.height / 160)));
-      setIntegerSize({ w: 240 * mult, h: 160 * mult });
+
+      if (settings.aspectMode === 'integer') {
+        const mult = Math.max(1, Math.floor(Math.min(availW / 240, availH / 160)));
+        setFrameSize({ w: 240 * mult, h: 160 * mult });
+        return;
+      }
+
+      const scale = Math.min(availW / 240, availH / 160);
+      setFrameSize({
+        w: Math.max(1, Math.floor(240 * scale)),
+        h: Math.max(1, Math.floor(160 * scale)),
+      });
     };
+
     computeSize();
+    const rafId = window.requestAnimationFrame(computeSize);
     window.addEventListener('resize', computeSize);
-    return () => window.removeEventListener('resize', computeSize);
-  }, [settings.aspectMode, showTouchControls, panel, toolbarHidden]);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && stageRef.current) {
+      observer = new ResizeObserver(computeSize);
+      observer.observe(stageRef.current);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', computeSize);
+      observer?.disconnect();
+    };
+  }, [settings.aspectMode, showTouchControls, panel, toolbarHidden, isFullscreen]);
 
   // Track fullscreen changes
   useEffect(() => {
@@ -199,10 +266,13 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
           return;
         }
 
+        const autoState = stateList.find((s) => s.slot === 0);
+
         await bridge.loadRom({
           fileName: rom.fileName,
           romBytes: rom.romBytes,
           saveBytes: saveRec?.data ?? null,
+          autoSaveStateBytes: autoState?.data ?? null,
           biosBytes,
           cheats: cheatsRec?.cheats ?? [],
           watches: cheatsRec?.watches ?? [],
@@ -236,7 +306,8 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         input.clearAll();
-        void flushSaveToLocal().then(() => onSyncNow(rom.gameId));
+        const prep = pausedRef.current ? flushSaveToLocal() : capturePauseSnapshot();
+        void prep.then(() => onSyncNow(rom.gameId));
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -264,22 +335,30 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
   }, [rom.gameId]);
 
   const handleExit = async () => {
-    await flushSaveToLocal();
+    if (!pausedRef.current) {
+      await capturePauseSnapshot();
+    } else {
+      await flushSaveToLocal();
+    }
     if (bridgeRef.current?.isRunning) {
       bridgeRef.current.quitGame();
     }
     await onExit();
   };
 
-  const handleTogglePause = () => {
+  const handleTogglePause = async () => {
     const bridge = bridgeRef.current;
     if (!bridge || !bridge.isRunning) return;
     if (paused) {
       bridge.resume();
+      pausedRef.current = false;
       setPaused(false);
     } else {
+      await capturePauseSnapshot();
       bridge.pause();
+      pausedRef.current = true;
       setPaused(true);
+      onNotify?.('Paused — game & snapshot auto-saved');
     }
   };
 
@@ -323,9 +402,14 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     if (!bridge || !bridge.isRunning) return;
     const rec = states.find((s) => s.slot === slot);
     if (!rec) return;
-    bridge.loadStateFromSlot(slot, rec.data, false);
+    if (slot === 0) {
+      bridge.loadAutoSaveStateBytes(rec.data);
+    } else {
+      bridge.loadStateFromSlot(slot, rec.data, false);
+    }
     if (paused) {
       bridge.resume();
+      pausedRef.current = false;
       setPaused(false);
     }
   };
@@ -335,6 +419,8 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     setStates((prev) => prev.filter((s) => s.slot !== slot));
   };
 
+  const displayTitle = getRomDisplayName(rom);
+
   const handleExportSlot = (state: SaveStateRecord) => {
     const copy = new Uint8Array(state.data.byteLength);
     copy.set(state.data);
@@ -342,7 +428,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${rom.title.replace(/[^\w-]+/g, '_')}.ss${state.slot}`;
+    a.download = `${displayTitle.replace(/[^\w-]+/g, '_')}.ss${state.slot}`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -386,7 +472,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
             <span className="hide-sm">Library</span>
           </button>
           <div className="emu-title-group">
-            <strong>{rom.title}</strong>
+            <strong>{displayTitle}</strong>
             {isGoogleSignedIn && (
               <span className="emu-sync-label">
                 {syncState === 'syncing'
@@ -413,7 +499,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
           <button
             className="btn btn-icon btn-sm"
             title={paused ? 'Resume' : 'Pause'}
-            onClick={handleTogglePause}
+            onClick={() => void handleTogglePause()}
           >
             {paused ? <Play size={16} /> : <Pause size={16} />}
           </button>
@@ -500,12 +586,15 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
       )}
 
       <div className="emu-workspace">
-        <div ref={stageRef} className="emu-stage">
+        <div
+          ref={stageRef}
+          className={`emu-stage ${toolbarHidden ? 'emu-stage-expanded' : ''}`}
+        >
           <div
             className={`canvas-frame ${settings.lcdFilter ? 'lcd-filter' : ''}`}
             style={
-              integerSize
-                ? { width: `${integerSize.w}px`, height: `${integerSize.h}px` }
+              frameSize
+                ? { width: `${frameSize.w}px`, height: `${frameSize.h}px` }
                 : undefined
             }
           >
@@ -558,7 +647,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
 
               {panel === 'cheats' && (
                 <CheatsPanel
-                  gameTitle={rom.title}
+                  gameTitle={displayTitle}
                   cheats={cheats}
                   onChange={(nextCheats) => void applyAndSaveCheats(nextCheats, watches)}
                 />

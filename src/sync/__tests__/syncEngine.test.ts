@@ -188,4 +188,38 @@ describe('SyncEngine', () => {
     const downloadedWinner = await drive.downloadFile(cloudSave.id);
     expect(Array.from(downloadedWinner)).toEqual([3, 3, 3, 3]);
   });
+
+  it('syncs pause auto-snapshot (slot 0 / autosave.ss) across Windows and Android', async () => {
+    const drive = new MockDriveClient();
+    const winStore = new MemorySyncStore();
+    const droidStore = new MemorySyncStore();
+
+    const snapshotBytes = new Uint8Array([137, 80, 78, 71, 42, 43, 44]);
+    const sha = await computeSha256(snapshotBytes);
+    await winStore.putSaveState({
+      id: 'MINISH_9999:slot0',
+      gameId: 'MINISH_9999',
+      slot: 0,
+      data: snapshotBytes,
+      sha256: sha,
+      updatedAt: 5000,
+    });
+
+    const winSync = new SyncEngine(winStore, drive, 'Windows PC');
+    const upRes = await winSync.syncGame('MINISH_9999', 'MINISH CAP');
+    expect(upRes.uploaded).toBe(1);
+
+    const { gameFolderId } = await drive.ensureGameFolder('MINISH_9999');
+    const remoteFiles = await drive.listFiles(gameFolderId);
+    expect(remoteFiles.some((f) => f.name === 'autosave.ss')).toBe(true);
+
+    const droidSync = new SyncEngine(droidStore, drive, 'Android Phone');
+    const downRes = await droidSync.syncGame('MINISH_9999', 'MINISH CAP');
+    expect(downRes.downloaded).toBe(1);
+
+    const droidStates = await droidStore.listSaveStates('MINISH_9999');
+    expect(droidStates).toHaveLength(1);
+    expect(droidStates[0].slot).toBe(0);
+    expect(Array.from(droidStates[0].data)).toEqual([137, 80, 78, 71, 42, 43, 44]);
+  });
 });

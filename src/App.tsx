@@ -3,6 +3,7 @@ import { ConflictModal } from './components/ConflictModal';
 import { DriveModal } from './components/DriveModal';
 import { EmulatorView } from './components/EmulatorView';
 import { LibraryView } from './components/LibraryView';
+import { getRomDisplayName } from './core/librarySort';
 import { extractGbaRomsFromFile } from './core/romLoader';
 import { buildGameId, computeSha256, parseGbaHeader } from './core/romMetadata';
 import {
@@ -27,6 +28,8 @@ import type {
 export const App: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
   const [roms, setRoms] = useState<RomRecord[]>([]);
+  const [autoSnapshots, setAutoSnapshots] = useState<Record<string, SaveStateRecord>>({});
+  const [lastSavedByGame, setLastSavedByGame] = useState<Record<string, number>>({});
   const [activeRom, setActiveRom] = useState<RomRecord | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -58,7 +61,26 @@ export const App: React.FC = () => {
 
   const refreshLibrary = useCallback(async () => {
     const list = await localDb.listRoms();
+    const snapshots: Record<string, SaveStateRecord> = {};
+    const lastSaved: Record<string, number> = {};
+    await Promise.all(
+      list.map(async (rom) => {
+        const [saveRec, states] = await Promise.all([
+          localDb.getSave(rom.gameId),
+          localDb.listSaveStates(rom.gameId),
+        ]);
+        const auto = states.find((s) => s.slot === 0);
+        if (auto) snapshots[rom.gameId] = auto;
+        const newest = Math.max(
+          saveRec?.updatedAt ?? 0,
+          ...states.map((s) => s.updatedAt),
+        );
+        if (newest > 0) lastSaved[rom.gameId] = newest;
+      }),
+    );
     setRoms(list);
+    setAutoSnapshots(snapshots);
+    setLastSavedByGame(lastSaved);
   }, []);
 
   // Load library & handle OAuth redirect callback on startup
@@ -107,6 +129,9 @@ export const App: React.FC = () => {
         } else {
           setSyncStates((prev) => ({ ...prev, [gameId]: 'synced' }));
           setLastSyncMessage(`Synced ${gameTitle} at ${new Date().toLocaleTimeString()}`);
+          if (res.downloaded > 0) {
+            await refreshLibrary();
+          }
         }
         return res.conflicts;
       } catch (err) {
@@ -119,7 +144,7 @@ export const App: React.FC = () => {
         return [];
       }
     },
-    [createSyncEngine, showToast],
+    [createSyncEngine, refreshLibrary, showToast],
   );
 
   const handleSyncAll = useCallback(async () => {
@@ -156,6 +181,8 @@ export const App: React.FC = () => {
           const record: RomRecord = {
             gameId,
             title,
+            customName: existing?.customName,
+            description: existing?.description,
             gameCode: header.gameCode,
             makerCode: header.makerCode,
             hasRtc: header.hasRtc,
@@ -166,9 +193,9 @@ export const App: React.FC = () => {
             lastPlayedAt: existing?.lastPlayedAt ?? 0,
           };
           await localDb.putRom(record);
-          void syncSingleGame(record.gameId, record.title);
+          void syncSingleGame(record.gameId, getRomDisplayName(record));
           addedCount++;
-          lastTitle = record.title;
+          lastTitle = getRomDisplayName(record);
         }
       }
 
@@ -192,9 +219,28 @@ export const App: React.FC = () => {
     await refreshLibrary();
   };
 
+  const handleUpdateRomMeta = async (
+    gameId: string,
+    patch: { customName: string; description: string },
+  ) => {
+    const existing = await localDb.getRom(gameId);
+    if (!existing) return;
+    const customName = patch.customName.trim();
+    const description = patch.description.trim();
+    const updated: RomRecord = {
+      ...existing,
+      customName: customName || undefined,
+      description: description || undefined,
+    };
+    await localDb.putRom(updated);
+    await refreshLibrary();
+    showToast('Saved game details.');
+  };
+
   const handlePlayRom = async (rom: RomRecord) => {
+    const displayName = getRomDisplayName(rom);
     if (isOnline && getValidGoogleToken()) {
-      const conflicts = await syncSingleGame(rom.gameId, rom.title);
+      const conflicts = await syncSingleGame(rom.gameId, displayName);
       if (conflicts.length > 0) {
         pendingPlayRomRef.current = rom;
         return;
@@ -206,7 +252,7 @@ export const App: React.FC = () => {
   const handleDeleteRom = async (rom: RomRecord) => {
     await localDb.deleteGame(rom.gameId);
     await refreshLibrary();
-    showToast(`Removed ${rom.title} from this device (Drive saves untouched).`);
+    showToast(`Removed ${getRomDisplayName(rom)} from this device (Drive saves untouched).`);
   };
 
   const handleExportSave = async (rom: RomRecord) => {
@@ -338,15 +384,20 @@ export const App: React.FC = () => {
           onPersistState={handlePersistState}
           onPersistCheats={handlePersistCheats}
           onSyncNow={(gameId) => syncSingleGame(gameId, activeRom.title).then(() => undefined)}
+          onNotify={showToast}
           onExit={async () => {
             const exiting = activeRom;
             setActiveRom(null);
             await syncSingleGame(exiting.gameId, exiting.title);
+            await refreshLibrary();
           }}
         />
       ) : (
         <LibraryView
           roms={roms}
+          autoSnapshots={autoSnapshots}
+          lastSavedByGame={lastSavedByGame}
+          sortBy={settings.librarySort}
           syncStates={syncStates}
           isOnline={isOnline}
           isGoogleSignedIn={isSignedIn}
@@ -356,6 +407,8 @@ export const App: React.FC = () => {
           onAddRoms={(files) => void handleAddRoms(files)}
           onPlayRom={(rom) => void handlePlayRom(rom)}
           onDeleteRom={(rom) => void handleDeleteRom(rom)}
+          onUpdateRomMeta={(gameId, patch) => void handleUpdateRomMeta(gameId, patch)}
+          onChangeSort={(librarySort) => handleUpdateSettings({ librarySort })}
           onExportSave={(rom) => void handleExportSave(rom)}
           onImportSave={(rom, file) => void handleImportSave(rom, file)}
           onOpenDriveModal={() => setDriveModalOpen(true)}

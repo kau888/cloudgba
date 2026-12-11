@@ -1,5 +1,6 @@
 import React from 'react';
-import { Download, Save, Trash2, Upload } from 'lucide-react';
+import { Download, Play, Save, Trash2, Upload } from 'lucide-react';
+import { resolveStateThumbnail } from '../../core/stateThumbnail';
 import type { SaveStateRecord } from '../../types';
 
 interface SaveStatesPanelProps {
@@ -20,6 +21,8 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
   onExportSlot,
 }) => {
   const bySlot = new Map(states.map((s) => [s.slot, s]));
+  const autoSlot = bySlot.get(0);
+  const autoThumb = autoSlot ? resolveStateThumbnail(autoSlot) : undefined;
 
   return (
     <div className="panel-section">
@@ -27,14 +30,49 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
         Save states work across Windows and Android (same mGBA core) and sync to Google Drive.
       </p>
 
+      {autoSlot && (
+        <div className="state-row state-row-auto">
+          <div className="state-thumb">
+            {autoThumb ? <img src={autoThumb} alt="Pause snapshot" /> : <span>Auto</span>}
+          </div>
+
+          <div className="state-info">
+            <strong>Pause Auto-Snapshot</strong>
+            <span className="muted-text">
+              {new Date(autoSlot.updatedAt).toLocaleString()} •{' '}
+              {(autoSlot.data.length / 1024).toFixed(0)} KB
+            </span>
+          </div>
+
+          <div className="row-gap">
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => onLoadSlot(0)}
+              title="Resume from this auto-saved snapshot"
+            >
+              <Play size={14} />
+              Resume
+            </button>
+            <button
+              className="btn btn-icon btn-sm btn-danger-ghost"
+              onClick={() => onDeleteSlot(0)}
+              title="Clear auto-resume snapshot (start fresh next launch)"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="state-list">
         {SLOTS.map((slot) => {
           const item = bySlot.get(slot);
+          const thumb = item ? resolveStateThumbnail(item) : undefined;
           return (
             <div key={slot} className="state-row">
               <div className="state-thumb">
-                {item?.thumbnail ? (
-                  <img src={item.thumbnail} alt={`Slot ${slot}`} />
+                {thumb ? (
+                  <img src={thumb} alt={`Slot ${slot}`} />
                 ) : (
                   <span>#{slot}</span>
                 )}
