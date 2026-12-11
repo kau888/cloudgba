@@ -24,16 +24,10 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
   const bySlot = new Map(states.map((s) => [s.slot, s]));
   const autoSlot = bySlot.get(0);
   const autoThumb = autoSlot ? resolveStateThumbnail(autoSlot) : undefined;
-  const confirmExisting = confirmSlot !== null ? bySlot.get(confirmSlot) : undefined;
-  const confirmThumb = confirmExisting ? resolveStateThumbnail(confirmExisting) : undefined;
-
-  const handleRequestSave = (slot: number) => {
-    if (bySlot.has(slot)) {
-      setConfirmSlot(slot);
-      return;
-    }
-    onSaveSlot(slot);
-  };
+  const existingConfirmItem = confirmSlot !== null ? bySlot.get(confirmSlot) : undefined;
+  const existingConfirmThumb = existingConfirmItem
+    ? resolveStateThumbnail(existingConfirmItem)
+    : undefined;
 
   return (
     <div className="panel-section">
@@ -103,7 +97,13 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
               <div className="row-gap">
                 <button
                   className="btn btn-primary btn-sm"
-                  onClick={() => handleRequestSave(slot)}
+                  onClick={() => {
+                    if (item) {
+                      setConfirmSlot(slot);
+                    } else {
+                      onSaveSlot(slot);
+                    }
+                  }}
                   title="Save current state to this slot"
                 >
                   <Save size={14} />
@@ -142,7 +142,7 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
         })}
       </div>
 
-      {confirmSlot !== null && confirmExisting && (
+      {confirmSlot !== null && existingConfirmItem && (
         <div className="modal-backdrop" onClick={() => setConfirmSlot(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
@@ -157,29 +157,29 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
 
             <div className="modal-body">
               <p>
-                <strong>Slot {confirmSlot}</strong> already has a saved state. Overwriting it will
-                replace the existing save.
+                <strong>Slot {confirmSlot}</strong> already has a saved state. Saving here will
+                replace it:
               </p>
 
               <div className="state-row">
                 <div className="state-thumb">
-                  {confirmThumb ? (
-                    <img src={confirmThumb} alt={`Slot ${confirmSlot}`} />
+                  {existingConfirmThumb ? (
+                    <img src={existingConfirmThumb} alt={`Slot ${confirmSlot}`} />
                   ) : (
                     <span>#{confirmSlot}</span>
                   )}
                 </div>
                 <div className="state-info">
-                  <strong>Existing Slot {confirmSlot}</strong>
+                  <strong>Existing Save in Slot {confirmSlot}</strong>
                   <span className="muted-text">
-                    {new Date(confirmExisting.updatedAt).toLocaleString()} •{' '}
-                    {(confirmExisting.data.length / 1024).toFixed(0)} KB
+                    {new Date(existingConfirmItem.updatedAt).toLocaleString()} •{' '}
+                    {(existingConfirmItem.data.length / 1024).toFixed(0)} KB
                   </span>
                 </div>
               </div>
 
               <div className="row-between">
-                <span />
+                <span className="muted-text">This replaces the slot locally &amp; on Drive.</span>
                 <div className="row-gap">
                   <button
                     type="button"
@@ -197,6 +197,7 @@ export const SaveStatesPanel: React.FC<SaveStatesPanelProps> = ({
                       onSaveSlot(target);
                     }}
                   >
+                    <Save size={15} />
                     Overwrite Save
                   </button>
                 </div>

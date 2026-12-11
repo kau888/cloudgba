@@ -371,8 +371,6 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     try {
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
-        setPanel(null);
-        setToolbarHidden(true);
       } else {
         await document.exitFullscreen();
       }
