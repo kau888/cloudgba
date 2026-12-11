@@ -2,6 +2,7 @@ import type mGBA from '@thenick775/mgba-wasm';
 import type { CheatEntry, GbaButton, MemoryWatch } from '../types';
 import { serializeMgbaCheatsFile } from './cheats';
 import { stripExtension } from './romMetadata';
+import { bytesToPngDataUrl } from './stateThumbnail';
 
 type MGBAFactory = typeof mGBA;
 type MGBAInstance = Awaited<ReturnType<MGBAFactory>>;
@@ -104,6 +105,7 @@ export class MgbaBridge {
     this.ensureDir(paths.savePath);
     this.ensureDir(paths.saveStatePath);
     this.ensureDir(paths.cheatsPath);
+    this.ensureDir(paths.screenshotsPath);
     this.ensureDir(paths.autosave);
 
     if (params.biosBytes && params.biosBytes.length > 0) {
@@ -324,10 +326,25 @@ export class MgbaBridge {
 
   captureScreenshotDataUrl(): string | undefined {
     if (!this.module || !this.running) return undefined;
+    const thumbFile = '__cloudgba_thumb.png';
+    const fullPath = `${this.module.filePaths().screenshotsPath}/${thumbFile}`;
     try {
-      return this.module.canvas.toDataURL('image/png');
+      const ok = this.module.screenshot(thumbFile);
+      if (!ok || !this.module.FS.analyzePath(fullPath).exists) {
+        return undefined;
+      }
+      const pngBytes = this.module.FS.readFile(fullPath).slice();
+      return bytesToPngDataUrl(pngBytes);
     } catch {
       return undefined;
+    } finally {
+      try {
+        if (this.module.FS.analyzePath(fullPath).exists) {
+          this.module.FS.unlink(fullPath);
+        }
+      } catch {
+        // Ignore cleanup failure
+      }
     }
   }
 }

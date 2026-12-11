@@ -123,7 +123,7 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     if (data && data.length > 0) {
       const sha256 = await computeSha256(data);
       const thumbnail =
-        bridge.captureScreenshotDataUrl() ?? resolveStateThumbnail({ data });
+        resolveStateThumbnail({ data, sha256 }) ?? bridge.captureScreenshotDataUrl();
       const record: SaveStateRecord = {
         id: `${romRef.current.gameId}:slot0`,
         gameId: romRef.current.gameId,
@@ -380,7 +380,8 @@ export const EmulatorView: React.FC<EmulatorViewProps> = ({
     const data = bridge.saveStateToSlot(slot, false);
     if (!data) return;
     const sha256 = await computeSha256(data);
-    const thumbnail = bridge.captureScreenshotDataUrl();
+    const thumbnail =
+      resolveStateThumbnail({ data, sha256 }) ?? bridge.captureScreenshotDataUrl();
     const record: SaveStateRecord = {
       id: `${rom.gameId}:slot${slot}`,
       gameId: rom.gameId,
